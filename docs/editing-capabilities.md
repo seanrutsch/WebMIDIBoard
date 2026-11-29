@@ -1,11 +1,18 @@
 # Kurzweil MIDIBoard — Onboard Editing Capabilities
 
 This document catalogs the complete onboard editing capabilities of the original Kurzweil
-MIDIBoard, the hardware that WebMIDIBoard re-implements as a browser application. It is
-intended as **design guidance for scaffolding the web app**: what objects exist, how they
-are edited on the original device, every parameter with its range and default, what the
-edited values do at runtime, how data is persisted, and which legacy behaviors map onto
-which proposed web modules.
+MIDIBoard, in **design guidance for scaffolding WebMIDIBoard**: what objects exist in
+the device's memory, how they are edited on the original panel, every parameter with its
+range and default, what the edited values do at runtime, how data is persisted on the
+device, and which capabilities map onto which proposed web modules.
+
+**What WebMIDIBoard is (and is not).** WebMIDIBoard is a web application that
+**interfaces with the user's own MIDIBoard over WebMIDI and edits its Setups,
+Instruments, MIDI lists, and other parameters** — a remote editor for real hardware. It
+does *not* re-implement the MIDIBoard in the browser: the user's physical device remains
+the controller, and the app talks to it (primarily via SysEx, Section 6.4) to read and
+write the device's memory. Everything in this document describes *the device*; each
+section closes with how that capability is surfaced to, or handled by, the web app.
 
 **Source.** All facts here come from the MIDIBoard user manual (software version 3.0),
 OCR-converted to Markdown. The manual is paraphrased and normalized, not quoted. Where the
@@ -15,8 +22,9 @@ collects the open questions in [Section 10](#10-known-ocr-ambiguities-to-verify)
 **Scope note.** The MIDIBoard is a standalone master controller. Its onboard editing
 always targets its *own* memory (Setups, Instruments, MIDI lists, Master Parameters). It
 never edits patches or data on slave devices — slaves only *receive* whatever the edited
-objects define. A web editor therefore needs no concept of "editing a synth"; it only
-models the MIDIBoard's memory and its transmission behavior.
+objects define. The web app therefore needs no concept of "editing a synth" either: it
+edits the MIDIBoard's memory over WebMIDI, and this document also records what those
+edited values do when the MIDIBoard itself performs (Sections 5–8).
 
 ## 1. Hardware Input Model (What Feeds the Editor)
 
@@ -49,6 +57,9 @@ Velocity, Release Velocity, Touch, Pressure Sensitivity, Retrigger Threshold —
 programmable per Setup (Setup Parameters 10–14) and also serve as real-time controls for
 arpeggiator velocity.
 
+The web app cannot drive this panel directly; Section 3.9 maps each of these patterns
+onto the conventions its own UI uses instead.
+
 ## 2. Memory Model and Object Graph
 
 ### 2.1 Setup Memory Contents
@@ -66,12 +77,15 @@ corruption; see error 05/06 in Section 7). It contains:
 | MIDI list, auxiliary bank | 10 | A90–A99 (via SHFT-BANK2) | Includes the specialized 27-parameter Arpeggiator note-list format (Section 4.5) |
 | Master Parameter | 2 | MP1–MP2 | Receive Program Change map; SysEx unit ID (Section 4.3) |
 
-Because every object is a fixed-size record, the web model needs no size management —
-only count limits (99 Setups; 89 Instruments per bank; 10 lists per bank).
+Because every object is a fixed-size record, the app's mirror of this memory
+(Section 2.5) needs no size management — only count limits (99 Setups; 89 Instruments
+per bank; 10 lists per bank).
 
 **Memory Protect.** A physical switch must be OFF for *any* write to Setup memory
 (adding/deleting items, saving any parameter group). Attempts while ON raise `40 err`.
-The web app needs an equivalent gate (a "memory protect" toggle) that blocks all writes.
+The web app cannot read or set this physical switch, so it must handle writes that the
+device rejects with `40 err` by telling the user to toggle the switch on the unit (and
+may keep an optional client-side gate of its own; Sections 6.2 and 7).
 
 ### 2.2 Setups
 
@@ -104,7 +118,9 @@ Ordering rules that matter for both the hardware and the web UI:
 An Instrument is the group of 48 parameters in Section 4.2, stored once and referenced
 by any number of Setups. **Editing an Instrument changes every Setup that uses it.** This
 asymmetry — Setup parameters are local to one Setup, Instrument parameters are global —
-is the single most important mental model for the web editor's save semantics (Section 3).
+is the single most important mental model for the app's save semantics: a Save in the
+UI writes that record into device memory (Section 6.4), and an Instrument save silently
+re-affects every Setup that references it, on the user's hardware.
 
 ### 2.4 Factory State (Default Content)
 
@@ -115,8 +131,8 @@ is the single most important mental model for the web editor's save semantics (S
 - **Instrument 1** is the "Default Instrument"; its values are the documented defaults
   for all 48 parameters in Section 4.2.
 
-Non-default values of the factory demonstration Setups (useful as seed content for a
-"factory presets" feature):
+Non-default values of the factory demonstration Setups (the reference data for an app
+"factory restore" action, which writes this content to device memory):
 
 | Setup | Contents (only non-default values listed) |
 | --- | --- |
@@ -129,9 +145,11 @@ Non-default values of the factory demonstration Setups (useful as seed content f
 | 7 — Mono layer | Inst 1 (basic) + Inst 12 (ch 2, mono mode, no sustain pedal). |
 | 8–11 — Arpeggiator demos (P22 = 4 automatic) | S8: lower region, Inst 2 + Inst 8, 380 bpm. S9: upper region, Inst 4 (−12) + Inst 7, 710 bpm, duration = 1/3 beat. S10: diminished-7th note list, 840 bpm, shift 12 / limit 36 / stop-at-limit. S11: Db-major note list, 710 bpm, shift 3. |
 
-### 2.5 Suggested Web Data Model
+### 2.5 App-Side Data Model (Mirror of Device Memory)
 
-A natural TypeScript-shaped model (names only — the stack is not chosen yet):
+The device memory is the source of truth. The app keeps a local mirror with a
+TypeScript-shaped model like this (names only — the stack is not chosen yet), synced to
+and from the device over SysEx (Section 6.4):
 
 ```text
 MasterParams   { receiveProgramChange: 0..16|99; sysexUnitId: 0..127 }
@@ -152,8 +170,9 @@ Setup          { number: 1..99;
 
 - Banked references should be stored as `{ bank, number }` pairs; display the `A` prefix
   for auxiliary items (mirrors the hardware display behavior).
-- A JSON serialization of these objects is the natural browser archive format; the SysEx
-  binary (Section 6.4) remains the round-trip path to real hardware.
+- The JSON serialization of these objects is the app's *local cache and backup file* —
+  a convenience, not storage: the user's work lives in the MIDIBoard. The SysEx binary
+  (Section 6.4) is the live sync channel and the round-trip path to hardware.
 
 ## 3. Edit Modes and Interaction Model
 
@@ -255,16 +274,18 @@ Setup.
 
 ### 3.9 Web UI Implications
 
-The original device's patterns translate to standard web-UI conventions:
+Because the app is a *remote* front-end for the device, its UI should feel like this
+panel (Section 1) while every save becomes SysEx traffic to it (Section 6.4). The
+device's patterns translate as follows:
 
 | Hardware pattern | Web equivalent |
 | --- | --- |
 | Flashing display = field in edit; keypad entry then ENTR | Form fields with explicit commit (change event or Enter) |
-| Double SHFT-SAVE as the confirm gesture | A single explicit "Save" (confirm dialog for destructive saves such as overwriting an Instrument in use) |
-| Instrument draft buffer + EDIT compare toggle | Draft state with A/B "preview original vs. edited" against the live WebMIDI output |
-| Auto-saved item add/delete (Setup EDIT) | Immediate commit of list structure, gated by the Memory-Protect toggle |
+| Double SHFT-SAVE as the confirm gesture | A single explicit "Save" (confirm dialog for destructive saves such as overwriting an Instrument in use); the write goes to device memory via SysEx |
+| Instrument draft buffer + EDIT compare toggle | Draft state with A/B preview: temporarily write original vs. edited values into the device (and restore afterwards) so the user auditions their real chain |
+| Auto-saved item add/delete (Setup EDIT) | Immediate write of the Setup's item index to device memory; requires the physical Memory Protect switch OFF on the unit |
 | Unsaved values lost on exit (silent) | Unsaved-changes guard: prompt before leaving a parameter screen with uncommitted edits — an *improvement* over the hardware, since silent loss is a UX hazard |
-| Memory Protect physical switch | "Memory protect" toggle that disables all write paths (and SysEx writes) with an explanation when a write is attempted |
+| Memory Protect physical switch | Clear `40 err` handling: pause the write, tell the user to switch Memory Protect OFF on the unit, then retry; an optional client-side gate adds a fail-safe |
 | `#NN err` two-digit display | Inline validation messages keyed to the conditions in Section 7 (non-destructive: highlight + explain instead of modal "err") |
 
 ## 4. Parameter Reference
@@ -490,15 +511,16 @@ Common MIDI destinations for reference: 1 modulation, 2 breath, 5 foot controlle
 (volume), 6 portamento time, **7 data entry (8-bit quirk — see below)**, 10–13 standard
 expressions, **64 sustain**, 65 portamento, **67 sostenuto**, 68 soft pedal.
 
-**Web implication:** the data model should store *logical* destination numbers
-(MIDI#7, not 8); apply the +1 offset only when encoding to a device wire format. The
-original device stores the already-offset panel value, which is why its defaults look
-like 65/68/2 instead of 64/67/1.
+**Web implication:** the app's data model should store *logical* destination numbers
+(MIDI#7, not 8) and apply the +1 offset when encoding records into device memory via
+SysEx (Section 6.4) — the memory holds the already-offset panel values, which is why
+the hardware defaults look like 65/68/2 instead of 64/67/1.
 
 **Data-entry quirk (destination MIDI#7):** the device sends 8-bit values for data
 entry, and a slave sees the change only after ≥2 increments — very slow slider moves can
-appear to jump by two or show only odd/even values on the slave. Worth documenting in a
-web "known device behaviors" note if we ever emulate slaves.
+appear to jump by two or show only odd/even values on the slave. This is real hardware
+behavior the user's own slaves will exhibit; worth a "known device behaviors" note in
+the app's help text.
 
 ### 5.4 Switch Controllers (Buttons, Pedals)
 
@@ -536,8 +558,10 @@ with both values 127 also works.
 
 Per Section 3.8: per-channel program selections are kept in a session table (16
 channels × current program) and re-sent on recall of the *same* Setup; they are not part
-of Setup memory. The web app should model this as an explicit, clearly-labeled transient
-state that a Setup reselect overwrites.
+of Setup memory. For the app this is *device-internal* session state — not something
+the editor reads or writes; at most, the UI could offer a per-channel Program Change
+*sender* tool over WebMIDI (a convenience mirroring the hardware) with clearly
+session-only semantics.
 
 ### 5.7 Receiving Side (MIDI In)
 
@@ -550,7 +574,7 @@ state that a Setup reselect overwrites.
   SysEx stream is being merged, the device suspends its own output (MERGE LED flickers);
   five seconds of silence aborts the stream with a "Timeout" display.
 
-## 6. Persistence and Import/Export
+## 6. Persistence and Device Synchronization
 
 ### 6.1 Save Semantics Summary
 
@@ -562,11 +586,18 @@ state that a Setup reselect overwrites.
 | Master Parameters | SHFT-SAVE ×2 → battery RAM | Global (SysEx byte 3; receive mapping) |
 | MIDI lists / Arp note lists | SHFT-SAVE ×2 (list edit) or the arp-capture flow (Section 3.6) | One list record; used by any Setup referencing it |
 
+For the web app, every row above holds with *Save = SysEx Write Memory* (Section 6.4):
+what is auto, what requires explicit confirmation, and what silently affects other
+Setups does not change.
+
 ### 6.2 Memory Protect
 
 The physical switch gates *all* writes (Section 2.1). `40 err` on attempt: with
 Protect OFF + SHFT-CANC the pending change applies; otherwise it is discarded. The web
-app's equivalent should block writes and explain which toggle to change.
+app cannot reach that switch, so its equivalent is *reactive*: when a device write fails
+with `40 err`, keep the pending change, tell the user exactly what to flip on the unit,
+and retry on confirmation; an optional client-side "protect" gate adds a local
+fail-safe.
 
 ### 6.3 Cassette Interface (Legacy — Reference Only)
 
@@ -577,9 +608,10 @@ reduction/EQ). Dumps write the entire memory **twice** (header tone G3/G#3; 63 b
 130 bytes each). Loads require the input level in the 50–120 window for ~2 s (80–100
 ideal), then SYNC. With Memory Protect ON a "load" becomes verify-only ("CASS VRFY").
 
-**A browser app cannot and should not use this path.** It is documented here so the
-cassette concept isn't confused with SysEx, and because its "dump-twice + checksum"
-philosophy is a useful precedent for robust export.
+**WebMIDIBoard has no use for this path** — there is no cassette in a browser, and the
+SysEx channel of Section 6.4 replaces it entirely. It is documented so the cassette
+concept isn't confused with SysEx, and its "dump-twice + checksum" philosophy remains a
+good precedent for robust backup files.
 
 ### 6.4 SysEx Wire Format (Manual Appendix 2 — Verified)
 
@@ -625,18 +657,24 @@ outside the Setup memory** — unknown locations can crash the device:
 | `$4000`–`$9FFF` | Undefined — Program ROM, memory fragments, or nothing; differs between board revisions (serial-number dependent) |
 | `$A000`–`$FFFF` | Software EPROMs — read-only |
 
-**Web implications.** Import/export should support: (a) the bulk dump binary as a file
-(8192-byte memory → 16384-nibble SysEx, embedded checksum), and (b) optional *live*
-device synchronization via WebMIDI using the Read/Write/Acknowledge handshake against
-`$2000+`, with MERGE instructed on and ~0.2 s ack patience for Setup-memory writes.
+**Web implications.** Live synchronization is the app's core path: over WebMIDI, use
+the Read/Write/Acknowledge handshake against `$2000+` — read the full Setup memory at
+connect, write edited regions on save (MERGE must be ON; allow ~0.2 s for the
+Setup-memory write ack). The bulk dump binary (8192-byte memory → 16384-nibble SysEx,
+embedded checksum) is the file import/export format: downloadable backup after a
+session, uploadable restore (including a stored factory dump for "factory reset").
 
-### 6.5 Web Persistence Recommendation
+### 6.5 App Storage Model (Device Is the Source of Truth)
 
-- **Canonical:** JSON archive of the object model (Section 2.5) — validated on load
-  against Section 4 ranges and Section 7 conditions; downloadable/uploadable file plus
-  optional localStorage.
-- **Hardware bridge:** SysEx binary per Section 6.4 for round-trips with real MIDIBoards
-  (both directions), plus optional live Read/Write sync.
+- **Authoritative storage:** the MIDIBoard's Setup memory. The app is a remote editor,
+  not a second copy of the device; after any power loss or unknown activity (another
+  editor, a cassette) it must re-read memory rather than trust its cache.
+- **Local mirror:** JSON of the object model (Section 2.5), optionally cached in
+  localStorage and downloadable as a backup file — validated on load against Section 4
+  ranges and Section 7 conditions. A convenience for fast, offline-capable UI; never the
+  user's actual storage.
+- **Hardware round-trip:** SysEx per Section 6.4 in both directions — live sync plus
+  file backup/restore.
 
 ## 7. Validation Rules and Error Codes
 
@@ -676,9 +714,9 @@ equivalent, but **`05`/`06` justify a "factory reset / restore defaults" feature
 the web UI (with the same two-step confirm pattern).
 
 **Web implication:** implement Section 7 as *input-time* validation (disable/flag
-out-of-range values with an explanation) rather than post-hoc modal errors; map the
-"applies after you turn protect off, else discarded" 40 semantics onto the web
-Memory-Protect gate with a pending-write indicator.
+out-of-range values with an explanation) so invalid data never round-trips to the
+device; for `40`, keep a pending-write state and walk the user through toggling the
+physical switch on the unit before retrying.
 
 ## 8. Diagnostics and MIDI Inspection (Optional Web Feature)
 
@@ -704,28 +742,29 @@ Mode-change (CC) codes: LCN local control, OMO omni on, OMF omni off, PLY poly m
 MNO mono mode, ANO all notes off.
 
 A WebMIDI-based input/output event inspector (100-event ring buffer, hex + decoded
-views) is a natural modern equivalent and doubles as the "compare" preview surface for
-Instrument editing.
+views) watching the *device's* actual traffic is a natural modern equivalent — and
+doubles as the preview/debug surface for edits, since A/B-ing a draft means watching
+what the MIDIBoard outputs with it.
 
 ## 9. Suggested WebMIDIBoard Module Map
 
 | Original capability (section) | Proposed web module |
 | --- | --- |
-| Setup memory object model (2) | **Memory store** — typed Setup/Instrument/MIDI-list/Master-Parameter objects, banked references, count limits; JSON (de)serialization |
-| Factory defaults (2.4, 4) | **Factory presets** — Instrument 1 + Setups 1–11 seed content and the documented default values |
-| SETUP EDIT mode (3.2) | **Setup editor UI** — 8-slot item list with add/delete, Lead-instrument indicator, same-channel conflict warning; immediate commit gated by Memory Protect |
-| SETUP PARAMETER EDIT (3.3, 4.1) | **Setup parameter panel** — split points with region preview, five sliders, full arpeggiator group; draft + explicit Save |
-| INSTRUMENT EDIT (3.4, 4.2) | **Instrument editor UI** — 48-parameter form, draft buffer with A/B live preview over WebMIDI, "save as new number" clone (recommended default) |
+| Setup memory object model (2) | **Device memory mirror** — typed Setup/Instrument/MIDI-list/Master-Parameter objects, banked references, count limits; JSON cache + backup file (Section 6.5) |
+| Factory defaults (2.4, 4) | **Factory presets** — the documented default values; powers a "factory restore" action that writes factory contents to device memory |
+| SETUP EDIT mode (3.2) | **Setup editor UI** — 8-slot item list with add/delete, Lead-instrument indicator, same-channel conflict warning; writes to device memory immediately (physical Memory Protect must be OFF) |
+| SETUP PARAMETER EDIT (3.3, 4.1) | **Setup parameter panel** — split points with region preview, five sliders, full arpeggiator group; draft + explicit Save (SysEx write) |
+| INSTRUMENT EDIT (3.4, 4.2) | **Instrument editor UI** — 48-parameter form, draft buffer with A/B preview via temporary device writes, "save as new number" clone (recommended default) |
 | MASTER PARAMETER EDIT (3.5, 4.3) | **Master parameter panel** — receive-PC mapping (with preview of what triggers which Setup), SysEx unit ID |
-| MIDI LIST EDIT (3.5, 4.4) | **List editor UI** — hex byte grid with channel-1-form status helpers + modifier; live preview of the byte stream |
-| Arp note-list capture (3.6, 4.5) | **Arp list capture** — WebMIDI key input records ≤16 notes + velocity nibbles into the 27-parameter record; flag-99 guard |
+| MIDI LIST EDIT (3.5, 4.4) | **List editor UI** — hex byte grid with channel-1-form status helpers + modifier; preview of the recall stream the device will send |
+| Arp note-list capture (3.6, 4.5) | **Arp list editor** — enter/generate ≤16 notes + velocity nibbles, or record from a connected MIDI input device, into the 27-parameter record; flag-99 guard (the on-device capture flow runs from the MIDIBoard's own keyboard, which a remote app cannot drive) |
 | Bin banks (3.7) | Optional — per-bin Setup shortcuts if the UI wants one-press recall grids |
-| Immediate Access (3.8, 5.6) | **Transient program state** — clearly-labeled session-only channel/program table, discarded on Setup reselect |
-| Validation rules (7) | **Validation engine** — one place encoding all ranges/conditions; feeds every editor UI and the JSON/SysEx loaders |
-| SysEx formats (6.4) | **SysEx I/O** — bulk dump encode/decode + checksum, nybble packing; file import/export; optional live device sync via WebMIDI Read/Write/Acknowledge |
-| MIDIscope (8) | **Live monitor** — WebMIDI in/out inspector, 100-event ring buffer, SysEx window |
-| Arp engine semantics (5.5) | Optional **arp simulator** — in-browser arpeggiation preview implementing latch modes, play orders, shift/limit behavior |
-| Memory Protect (6.2) | **Protect toggle** — global write gate across store, editors, and SysEx paths |
+| Immediate Access (3.8, 5.6) | Optional **Program Change tool** — sends per-channel PCs over WebMIDI with session-only semantics, mirroring the hardware |
+| Validation rules (7) | **Validation engine** — one place encoding all ranges/conditions; runs in every editor UI and before any device write |
+| SysEx formats (6.4) | **SysEx I/O** — the app's core transport: WebMIDI Read/Write/Acknowledge live sync (MERGE on), bulk dump encode/decode + checksum, nybble packing; file backup/restore |
+| MIDIscope (8) | **Live monitor** — WebMIDI in/out inspector of the device's traffic, 100-event ring buffer, SysEx window |
+| Arp engine semantics (5.5) | Optional **arp preview** — in-browser arpeggiation for quick what-ifs (latch modes, play orders, shift/limit); the user's real device + synth chain is always available for authoritative audition |
+| Memory Protect (6.2) | **Protect handling** — `40 err` recovery flow (physical switch on the unit) + optional client-side write gate |
 
 ## 10. Known OCR Ambiguities to Verify
 
