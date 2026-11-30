@@ -15,9 +15,12 @@ write the device's memory. Everything in this document describes *the device*; e
 section closes with how that capability is surfaced to, or handled by, the web app.
 
 **Source.** All facts here come from the MIDIBoard user manual (software version 3.0),
-OCR-converted to Markdown. The manual is paraphrased and normalized, not quoted. Where the
-OCR text is ambiguous or self-contradictory, this document states its interpretation and
-collects the open questions in [Section 10](#10-known-ocr-ambiguities-to-verify).
+OCR-converted to Markdown. The manual is paraphrased and normalized, not quoted. Parameter
+values, defaults, factory contents, and error codes were additionally cross-checked against
+the v3.0 firmware source (seanrutsch/MIDIBoard_Source, 65C02 assembly); where the firmware
+contradicts the manual — or an OCR artifact misled a manual chart — this document follows
+the **firmware** (it defines what a user's actual v3.0 unit does and what a factory restore
+must write) and notes the discrepancy in [Section 10](#10-ocr-ambiguities-resolved-against-the-v30-firmware-source).
 
 **Scope note.** The MIDIBoard is a standalone master controller. Its onboard editing
 always targets its *own* memory (Setups, Instruments, MIDI lists, Master Parameters). It
@@ -136,14 +139,19 @@ Non-default values of the factory demonstration Setups (the reference data for a
 
 | Setup | Contents (only non-default values listed) |
 | --- | --- |
-| 1 — Default | Splits 48/84; all sliders "use position"; P20 = 0 (arp off, entire kbd); P21 = 4; P22 = 0; P23 = 0; P24 = 0; P25 = 12; P26 = 1; P27 = 7; P28 = 1; P29 = 12; P30 = 1. Contains Instrument 1 only. |
-| 2 — Three-way split (48/78) | Inst 2: ch 2, +12 transpose, lower region only, no sustain/bend. Inst 3: middle region. Inst 4: ch 3, −12 transpose, upper region; left pedal = sustain. |
+| 1 — Default | Splits 48/84; all sliders "use position"; arp P20 = 0, P21 = 4, P22 = 0, P23 = 0, P24 = 0, **P25 = +12**, P26 = 1, P27 = 7, P28 = 1, P29 = 12, **P30 = 3**. Contains Instrument 1 only. The v3.0 factory record differs from the default template (Setups 12–99) only in P25; every other value listed is the documented default. |
+| 2 — Three-way split (48/78) | Inst 2: ch 2, +12 transpose, lower region only; left pedal = sustain per v3.0 firmware (the manual's body text says "no sustain" — stale), left wheel off (no pitch bend). Inst 3: middle region. Inst 4: ch 3, −12 transpose, upper region; left pedal = sustain. Arp: P20 = 7 (on, entire kbd), P21 = 4, P22 = 1 (latch with overplay). |
 | 3 — Two-way layer (48/84) | Slider A → volume of Inst 5 (ch 2); Slider B → volume of Inst 6 (ch 1); buttons on both = sequencer Start/Stop/Continue. P26 = 380 (fixed tempo). |
 | 4 — Breath | Inst 9: P12 = 3 (mono pressure → modulation). Setup pressure-sensitivity slider = 10. |
 | 5 — Poly pressure | Inst 10: P11 = 1, P12 = 0. Setup pressure-sensitivity slider = 3. |
 | 6 — Pitch bend on pressure | Inst 11 (ch 2): P12 = 125 (= MIDI#124 bend down). Setup pressure-sensitivity slider = 10. |
 | 7 — Mono layer | Inst 1 (basic) + Inst 12 (ch 2, mono mode, no sustain pedal). |
-| 8–11 — Arpeggiator demos (P22 = 4 automatic) | S8: lower region, Inst 2 + Inst 8, 380 bpm. S9: upper region, Inst 4 (−12) + Inst 7, 710 bpm, duration = 1/3 beat. S10: diminished-7th note list, 840 bpm, shift 12 / limit 36 / stop-at-limit. S11: Db-major note list, 710 bpm, shift 3. |
+| 8–11 — Arpeggiator demos (arp on in each) | S8: P20 = 4 (lower, on), Inst 2 + Inst 8, list #90, P22 = 1 (latch with overplay), P28 = 5 (Slider B), 380 bpm. S9: P20 = 6 (upper, on), Inst 4 (−12) + Inst 7, list #91, P22 = 3 (latch and add), shift +12 / limit 12, P30 = 4 (bounce ±12), P28 = 5 (Slider B), 710 bpm, duration = 1/3 beat. S10: P20 = 7 (entire kbd, on), Inst 1 + list #92 (diminished-7th chord), P22 = 1, shift +3 / limit 12 (one octave) / bidirectional bounce — arpeggiates up and down indefinitely, 710 bpm. S11: P20 = 7 (entire kbd, on), Inst 1 + list #93 (Db major), P22 = 3, shift +12 / limit 36 (three octaves) / stop-at-limit — repeats in octaves for three octaves, then stops; 840 bpm. |
+
+Note: in the manual's Appendix 1 charts, Setups **10 and 11 are transposed** — the
+"SETUP 10" chart prints Setup 11's arpeggio values (latch mode, shift, tempo, limit,
+limit option) and vice versa. The values above follow the v3.0 firmware factory records,
+which agree with the manual's own *body text* (page 145); see Section 10.
 
 ### 2.5 App-Side Data Model (Mirror of Device Memory)
 
@@ -293,8 +301,8 @@ device's patterns translate as follows:
 Conventions: values are exactly what the keypad displays/enters (the OFFSET rule for
 MIDI-destination parameters is covered in Section 5.3). "Default" = the documented
 default value, which for Instruments equals factory Instrument 1 and for Setups equals
-the default Setup (Setups 12–99). Ranges marked with a caveat are OCR artifacts — see
-Section 10.
+the default Setup (Setups 12–99). Ranges that looked ambiguous in the OCR manual are
+resolved against the v3.0 firmware — see Section 10.
 
 ### 4.1 Setup Parameters (25 of 30 exist: P1, P2, P10–P14, P20–P30)
 
@@ -312,12 +320,12 @@ Section 10.
 | 22 | Latch mode | 0–4 | 0 | See table below |
 | 23 | Play order | 0–7 | 0 (as played) | See table below; cycle length: 3 → 2n−2, 4 → 2n (n = latched notes) |
 | 24 | Glissando on/off | 0–1 | 0 | When ON, the Arp plays a chromatic run of all notes between successive list notes, at the selected tempo |
-| 25 | Note shift (per cycle) | Printed "0, +1–12"; negatives via the complement entry; Immediate Access displays −12…+12 | 12 (factory Setup 1) | Cumulative transpose applied to the whole list each completed cycle; continues until the P29 limit triggers a P30 behavior |
+| 25 | Note shift (per cycle) | −12…+12, negatives via complement entry (confirmed in firmware; Immediate Access shows the signed range) | **0** (factory Setup 1 uses +12) | Cumulative transpose applied to the whole list each completed cycle; continues until the P29 limit triggers a P30 behavior |
 | 26 | Tempo source / rate | 1–14, or fixed 40–999 bpm | 1 (Slider A) | See table below. Fixed-rate scrolling steps: 1 bpm ≤100, 2 bpm to 250, 5 bpm to 500, 10 bpm to 999 |
 | 27 | Note duration (arp notes) | 0, 1–9, 10–19 | 7 (1 beat) | See table below; clamped at high internal tempos — see Section 5.5 |
 | 28 | Note-on velocity source (arp) | 0–7 | 1 (as played when latched) | See table below |
-| 29 | Shift limit | 0–88 | 24 (factory Setup 1: 12) | Maximum semitone distance of the first cycle note from its original pitch before P30 applies |
-| 30 | Limit option (at shift limit) | 1–7 | 3 (factory Setup 1: 1) | See table below |
+| 29 | Shift limit | 0–88 | **12** | Maximum semitone distance of the first cycle note from its original pitch before P30 applies |
+| 30 | Limit option (at shift limit) | 1–7 | **3** | See table below |
 
 **P22 Latch modes.** `0` Latching off — notes arpeggiate only while their keys are held;
 releasing stops the arp (first key pressed resyncs the internal clock). `1` Latch with
@@ -339,6 +347,13 @@ the adjacent-higher or adjacent-lower pitch in the cycle.
 96 / 48 / 24 / 12 / 8 / 6 / 4 / 3 / 2 clocks per beat; `14` external clock, 1 cpb (MIDI
 click sync). Values 5–13: a received MIDI **START** resets the internal clock counter to
 1 (sequencer sync). `40–999` fixed bpm.
+
+In Setup memory the tempo is stored **coded**, not as displayed bpm (firmware,
+`MB_DISPSUBS.A` DISATPO): sources 0–13 (the display adds 1); fixed tempos on a
+piecewise byte scale — coded 20–80 → displayed 40–100, 81–155 → 102–250 (step 2),
+156–205 → 255–500 (step 5), 206–254 → 510–990 (step 10), 255 → 999. The app must
+convert between panel bpm and the stored byte when reading or writing Setup memory
+(Section 6.4).
 
 **P27 Note durations.** `0` mono pressure in the active arp region (min pressure = 1/12
 beat, max = 4 beats); `1` 1/12 beat; `2` 1/8; `3` 1/6; `4` 1/4; `5` 1/3; `6` 1/2;
@@ -367,8 +382,8 @@ re-shifts that amount in the opposite direction (adds slight randomness).
 | --- | --- | --- | --- | --- |
 | 1 | MIDI channel | 1–16 | 1 | Channel for this Instrument's traffic |
 | 2 | Program number | 0, or 1–128 | 0 | 0 = send no Program Change on Setup select; otherwise sent once per recall |
-| 3 | Transposition | Printed "0, 99 semitones" (OCR); effectively −99…+99, negatives via complement entry | 0 | Applied to all notes routed through this Instrument |
-| 4 | Mono-mode channel count ("polyphony") | 1–16 | 1 (OCR prints "a)") | In mono mode, notes cycle across this many channels starting at P1; when all are in use the oldest note is dropped |
+| 3 | Transposition | −99…+99, negatives via complement entry — confirmed in firmware (`MB_STORAGE.A` ITRANSP "-99 TO +99") | 0 | Applied to all notes routed through this Instrument |
+| 4 | Mono-mode channel count ("polyphony") | 1–16 | **1** | In mono mode, notes cycle across this many channels starting at P1; when all are in use the oldest note is dropped |
 | 5 | Mono/poly mode | 0 = don't send, 1 = mono, 2 = poly | 2 | Sends the mode message on recall; see P4 for mono behavior |
 | 6 | Omni mode | 0 = don't send, 1 = omni off (poly), 2 = omni on | 1 | Sends the corresponding system mode message on recall |
 | 7 | Lower region active | 0–1 | 1 | Region gating vs the Setup's split points (Section 5.2) |
@@ -404,7 +419,7 @@ re-shifts that amount in the opposite direction (adds slight randomness).
 | 37 | Right pedal destination | same as P14 (offset) | 65 (= MIDI#64 sustain pedal) | Polarity auto-calibrated at power-up; TUNE REQUEST recalibrates |
 | 38 | Right pedal on-value | 0–127 | 127 | Values other than 0/127 may behave unpredictably on some slaves |
 | 39 | Right pedal off-value | 0–127 | 0 | Same caveat |
-| 40 | Left pedal destination | same as P14 (offset) | **68** (= MIDI#67 sostenuto, via offset) | The Appendix 1 chart OCRs this as "67"; body text default is 68 — see Section 10 |
+| 40 | Left pedal destination | same as P14 (offset) | **67** (= MIDI#66 sostenuto, via offset; v3.0 firmware factory value) | **Corrected in this document (68 → 67):** the manual's body text says 68, but its own Appendix-1 chart and the firmware store **67** — see Section 10 |
 | 41 | Left pedal on-value | 0–127 | 127 | Same caveat as P38 |
 | 42 | Left pedal off-value | 0–127 | 0 | Same caveat as P39 |
 | 43 | Left wheel secondary destination | same as P14; active only in mode 3 (dual), engaged on pull-forward | 0 (none) | |
@@ -414,16 +429,28 @@ re-shifts that amount in the opposite direction (adds slight randomness).
 | 47 | Fixed velocity | 0–127 | 64 | The velocity used when P10 = 0, or by Arp notes when Setup P28 = 0 |
 | 48 | All Notes Off on all-keys-up | 0–1 | 0 | Sends All Notes Off when the last key is released (useful for Roland compatibility) |
 
-**P10 Velocity options.** `0` fixed velocity from P47 (no dynamics). `1` normal — Note
-On and Note Off each carry their own played velocity. `2` normal with a zero-velocity
-release — Note Off always sent with data byte 0 (a hard off some devices prefer). `3`
-reversed — on/off velocities swapped. `4` reversed with zero-velocity release. *(OCR
-mangled this option list; the reconstruction is flagged in Section 10.)*
+**P10 Velocity options** (verified against the v3.0 firmware, `MB_PLAY.A`). A "silent
+release" is a zero-velocity Note On; a real release is a true Note Off carrying the
+played release velocity.
+
+- `0` Fixed velocity from P47 (no dynamics); silent release.
+- `1` Normal curve; real Note Off with the played release velocity — **factory default**
+  (the manual's "Send Attack and Release Velocity").
+- `2` Normal curve; silent release.
+- `3` **Reversed velocity curve** — follows the normal curve up to about 75% keystroke
+  force, then folds back toward zero at full force; real Note Off. *(Not an on/off
+  swap — the earlier reading of this option was wrong; Section 10.)*
+- `4` Reversed curve; silent release.
+
+The Arpeggiator reuses this option for arpeggio notes (Setup P28 fixed-velocity
+path).
 
 **Wheel modes (P13 / P15).** `0` center position = 64, normal direction. `1` center =
 64, reversed (up/down swapped). `2` single destination from center: 0 at center to 127
 at full deflection. `3` dual destination: the wheel simultaneously drives its primary
-destination and, on pull-forward, its secondary destination (P43/P44).
+destination and, on pull-forward, its secondary destination (P43/P44). *(The v3.0
+firmware labels mode 0 "bidirectional"; the manual's wording is used here — same
+value.)*
 
 ### 4.3 Master Parameters
 
@@ -437,7 +464,7 @@ destination and, on pull-forward, its secondary destination (P43/P44).
 | # | Name | Range (as entered) | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | 1 | Byte count | 0–28 | 0 | Only the first N bytes of the list are sent on Setup select — a convenience for shortening/lengthening lists without re-entering bytes |
-| 2 | Channel modifier | 0–16 (manual §5 body; the error-code entry prints "1–16 or 99" — see Section 10) | 0 | A shortcut for channel messages: status bytes whose channel nibble is `0000` (channel-1 form) have this value added as their channel; bytes with any other channel nibble are unaffected. 0 = no effect |
+| 2 | Channel modifier | 0–16, or **99** = Arpeggiator note-list marker (entries 17–99 clamp to 99 — confirmed in firmware) | 0 | A shortcut for channel messages: status bytes whose channel nibble is `0000` (channel-1 form) have this value added as their channel; bytes with any other channel nibble are unaffected. 0 = no effect |
 | 3–30 | Message bytes | 00H–FFH each | 00H | Raw bytes sent (up to P1 of them) when a Setup containing the list is selected. Primary use: arbitrary CC/SysEx strings to slave devices |
 
 Channel-1-form status byte values (channel nibble 0) for common channel messages:
@@ -509,12 +536,16 @@ parameters in Section 4.2). Two families exist:
 
 Common MIDI destinations for reference: 1 modulation, 2 breath, 5 foot controller
 (volume), 6 portamento time, **7 data entry (8-bit quirk — see below)**, 10–13 standard
-expressions, **64 sustain**, 65 portamento, **67 sostenuto**, 68 soft pedal.
+expressions, **64 sustain**, 65 portamento, **66 sostenuto**, **67 soft pedal (dim.)**.
 
 **Web implication:** the app's data model should store *logical* destination numbers
 (MIDI#7, not 8) and apply the +1 offset when encoding records into device memory via
 SysEx (Section 6.4) — the memory holds the already-offset panel values, which is why
-the hardware defaults look like 65/68/2 instead of 64/67/1.
+the hardware defaults look like 65/67/2 instead of 64/66/1. The same stored-vs-displayed
+offset applies to some Setup parameters in memory: P21 latch source is stored 0–3 (the
+panel adds 1), P20 region and P22 latch mode pass through raw, P30 is a stored field + 1
+(7 values), and tempo is coded (Section 4.1 P26 note) — apply these when reading or
+writing raw Setup memory (Section 6.4).
 
 **Data-entry quirk (destination MIDI#7):** the device sends 8-bit values for data
 entry, and a slave sees the change only after ≥2 increments — very slow slider moves can
@@ -691,11 +722,13 @@ conditions (use these directly as web validation rules):
 | 45 | Instrument to delete would be the last in the Setup | Deletion cancelled (a Setup must always keep ≥ 1 Instrument; add-then-delete to replace) |
 | 46 | Illegal MIDI list number (valid: 90–99 or A90–A99) | Entry rejected |
 | 47 | Illegal MIDI list parameter number (valid: 1–30) | Entry rejected |
-| 48 | Illegal MIDI list value — #1: 0–28; #2: printed "1–16 or 99" (body-text range 0–16); #3–30: `00H`–`FFH` | Entry rejected |
+| 48 | Illegal MIDI list value — #1: 0–28; #2: 0–16 or **99** (Arpeggiator note-list marker; entries 17–99 clamp to 99); #3–30: `00H`–`FFH` | Entry rejected |
 | 50 | Illegal Setup number (valid: 1–99) | Entry rejected |
 | 51 | Illegal Instrument number (valid: 1–89 or A1–A89) | Entry rejected |
 | 52 | Illegal Instrument parameter number (valid: 1–48) | Entry rejected |
-| 53–55 | (three unnumbered conditions in the OCR) Instrument parameter value out of range · Setup parameter number not one of 1, 2, 10–14, 20–30 · Setup parameter value out of range | Entry rejected — the *ranges* are authoritative from Section 4; the exact legacy code numbers for these three rows should be confirmed against the original PDF |
+| 53 | Illegal Instrument parameter value (outside that parameter's Section 4.2 range) | Entry rejected — the *ranges* are authoritative from Section 4 (code numbers confirmed against the firmware) |
+| 54 | Invalid Setup parameter number (valid: 1, 2, 10–14, 20–30) | Entry rejected — the *ranges* are authoritative from Section 4 (code numbers confirmed against the firmware) |
+| 55 | Invalid Setup parameter value (outside that parameter's Section 4.1 range) | Entry rejected — the *ranges* are authoritative from Section 4 (code numbers confirmed against the firmware) |
 | 56 | Overlapping regions — right split (P2) must be ≥ left split (P1) | Entry rejected; move the other split first |
 | 57 | Illegal channel number in Immediate Access (valid: 1–16) | Entry rejected |
 | 58 | Illegal Program number in Immediate Access (valid: 1–128) | Entry rejected |
@@ -707,8 +740,11 @@ below 40 come from the power-up self-test (also re-run after restore/convert ope
 `01` ROM checksum; `02–04` page-zero / stack / scratch RAM tests; `05` Setup memory
 corrupt or non-v3 format — prompts "RESTORE?" (factory restore) or "CONVERT?"
 (v2→v3); `06` Setup memory checksum error (also raised on a bad SysEx load) — prompts
-"RESTORE?"; `07` Setup memory test after restore; then serial/parallel I/O chip tests
-and ADC zero-calibration checks (some printed numbers lost in OCR). A "XX LO YY HIG"
+"RESTORE?"; `07` Setup memory test after restore. **Code 8 is unassigned** — no such
+test exists in the v3.0 firmware, so the manual's skip is faithful — followed by `09`
+serial I/O chip failure; `10–12` parallel I/O (VIA) register / timer / interrupt tests;
+and `13/14` ADC zero-voltage calibration (too high / too low). The manual also prints
+codes **41** and **49**, unassigned in the v3.0 firmware (reserved). A "XX LO YY HIG"
 pressure-sensor warning auto-clears after two seconds. The web app has no hardware
 equivalent, but **`05`/`06` justify a "factory reset / restore defaults" feature** in
 the web UI (with the same two-step confirm pattern).
@@ -766,24 +802,84 @@ what the MIDIBoard outputs with it.
 | Arp engine semantics (5.5) | Optional **arp preview** — in-browser arpeggiation for quick what-ifs (latch modes, play orders, shift/limit); the user's real device + synth chain is always available for authoritative audition |
 | Memory Protect (6.2) | **Protect handling** — `40 err` recovery flow (physical switch on the unit) + optional client-side write gate |
 
-## 10. Known OCR Ambiguities to Verify
+## 10. OCR Ambiguities, Resolved Against the v3.0 Firmware Source
 
-Facts above reflect the best reading of the OCR-converted manual. Before any value here
-drives shipped behavior, confirm against the original PDF where flagged:
+The eight items below were open OCR ambiguities in the manual; each is now resolved from
+the v3.0 firmware source (seanrutsch/MIDIBoard_Source, 65C02 assembly). Where the
+firmware and the manual disagree, this document follows the **firmware** — it defines
+what a user's actual v3.0 unit does, and what a factory restore must write — and notes
+the discrepancy at the affected value.
 
-- Instrument P3 range prints as "0, 99 semitones" — interpreted as −99…+99 (negatives
-  entered via the complement function).
-- Setup P25 range prints as "0, +1–12" with default 12 — interpreted as −12…+12 via
-  complement entry (Arp Immediate Access displays the signed range).
-- Instrument P4 default OCRs as "a)" — interpreted as 1.
-- Left pedal destination (P40): body-text default is **68** (= MIDI#67 sostenuto via
-  the +1 offset), but the Appendix 1 factory chart OCRs it as "67 … MIDI#66". This
-  document follows the body text; the chart's "67" is likely an OCR slip.
-- Instrument P10 option wording was garbled by OCR; the five-option semantics in 4.2 are
-  a reconstruction and should be re-verified before implementing velocity behavior.
-- MIDI list P2 range: body text says 0–16; the error-code entry (48) prints "1–16 or
-  99". The origin of the 99 alternative is unexplained in the OCR text.
-- Appendix 4 prints no code numbers for three conditions between errors 52 and 56 (here
-  rendered as 53–55) and skips several power-up test code numbers (I/O / ADC tests).
-- A few page/figure artifacts (e.g. "J - 10" for "1–10", a Setup P30 label OCR'd as
-  "3.0") were normalized without flagging — none affects a parameter value.
+1. **Instrument P3 range** (printed "0, 99 semitones") → resolved as **−99…+99**,
+   negatives via complement entry. The firmware's transpose field is documented "-99 TO
+   +99" (`MB_STORAGE.A` ITRANSP) and its increment/decrement stops at the ends; the
+   manual's wording is an OCR artifact of the signed range. Section 4.2 prints it as
+   such.
+2. **Setup P25 range and default** (printed "0, +1–12") → resolved as **−12…+12**
+   (negatives via complement entry; Immediate Access displays the signed range,
+   `MB_IMMEDACC.A` AIMNSD) with **default 0** (the factory template; `MB_EDIT.A`
+   SUPED documents "SHIFT AMOUNT, -12 TO +12"). Factory *Setup 1* uses +12.
+   Sections 4.1 and 2.4 print the corrected range/default.
+3. **Instrument P4 default** (OCR "a)") → resolved as **1**: the factory Instrument 1
+   record stores "# OF MONO CHANNELS=1, BASIC CHANNEL=1" (`MB_SETUPS.A` FAINSTR).
+4. **Left pedal destination P40 (flag)** → **corrected in this document: 68 → 67**
+   (= MIDI#66 sostenuto via the +1 offset). The manual's body text says 68, but its own
+   Appendix-1 factory chart prints "67 … MIDI 66" and the v3.0 firmware's factory
+   Instrument 1 stores **67** (`MB_SETUPS.A` FAINSTR: "LEFT PEDAL TO MIDI 66
+   (SOSTENUDO)"). Since a web-app factory restore writes this byte, Section 4.2 follows
+   the firmware (67), and Section 5.3's reference list now reads "64 sustain,
+   65 portamento, 66 sostenuto, 67 soft pedal" per the official MIDI spec — which
+   assigns CC 66 to sostenuto, so the firmware label is standard-conformant and it is
+   the manual's body text that mislabels. **This flips which OCR reading was right; it
+   is the most consequential correction in this document.**
+5. **Instrument P10 options** (garbled by OCR) → all five verified from the firmware's
+   key-velocity path (`MB_PLAY.A`): `0` fixed velocity from P47 + silent release
+   (zero-velocity Note On); `1` normal curve + real Note Off carrying the played
+   release velocity (**factory default**; the manual's "Send Attack and Release
+   Velocity"); `2` normal curve + silent release; `3` **reversed velocity curve** —
+   follows the normal curve up to about 75% keystroke force, then folds back toward
+   zero at full force — + real Note Off; `4` reversed curve + silent release. The
+   earlier "on/off velocities swapped" reconstruction of option 3 was **wrong**: it is
+   a curve reversal, not an on/off swap. The Arpeggiator reuses this option for
+   arpeggio notes (Setup P28 fixed-velocity path). Section 4.2 was rewritten
+   accordingly.
+6. **MIDI list P2 range** (body text 0–16 vs error-code entry "1–16 or 99") → resolved
+   as **0–16, plus sentinel 99 = Arpeggiator note-list marker**. The firmware documents
+   the field "CHANNEL MODIFIER, 0-16; 99=ARPEGGIATOR NOTE LIST" (`MB_STORAGE.A`
+   MLCHAN), and the editor accepts ≤ 16, clamping entries of 17–99 to 99
+   (`MB_EDIT.A` VALLVAL). This explains both the format-flag-99 requirement in
+   Section 4.5 and error code 48's range (Section 7). Sections 4.4/7 print the
+   corrected range.
+7. **Error codes** → the three unnumbered conditions between 52 and 56 are **53**
+   (illegal Instrument parameter value — `MB_EDIT.A` SLVAL), **54** (invalid Setup
+   parameter number — valid: 1, 2, 10–14, 20–30; `MB_EDIT.A` SUPEPM), and **55**
+   (invalid Setup parameter value); Section 7's merged row is now split into three.
+   Power-up codes: `01` ROM checksum; `02–04` page-zero / stack / scratch RAM;
+   `05` Setup memory corrupt/non-v3 (RESTORE?); `06` checksum; `07` post-restore
+   memory test; **8 unassigned** (no such test exists in the firmware — the manual's
+   skip is faithful); `09` serial I/O chip; `10–12` VIA register / timer / interrupt
+   tests (`MB_DIAGS.A`); `13/14` ADC zero-voltage calibration. The manual also prints
+   codes **41** and **49**, unassigned in v3.0 firmware (reserved). Errors display as
+   the code number in PARAM plus "err" in VALUE, acknowledged with SHFT-CANC
+   (`MB_DISPSUBS.A` ERRORD). Note: `MB_TEST.A` in the source is a data-logging helper,
+   not the self-test (a red herring). Section 7 was updated accordingly.
+8. **Layout artifacts** ("J - 10" for "1–10", a P30 label OCR'd as "3.0") → resolved
+   by normalization; not firmware-verifiable, and none changed a parameter value —
+   except one: the Setup-9 chart's garbled "3.0 Limit_Option" label hides P30 = **4**
+   (the firmware decodes to panel 4, and the manual's "bounce between 12 and -12"
+   agrees), while the Setup-1 chart variant is P30 = **3**. Section 2.4 now prints
+   both correctly.
+
+Two further manual-vs-firmware discrepancies surfaced while verifying the factory records
+(not OCR ambiguities, but they change documented values):
+
+- **The Appendix 1 charts for Setups 10 and 11 are transposed.** The "SETUP 10" chart
+  prints Setup 11's arpeggio values (latch mode, shift, tempo, limit, limit option) and
+  vice versa. Section 2.4 follows the firmware: S10 = latch with overplay, shift +3 /
+  limit 12 (one octave), bidirectional bounce, 710 bpm; S11 = latch and add, shift +12
+  / limit 36 (three octaves), stop-at-limit, 840 bpm. The manual's own body text
+  (page 145) agrees with the firmware, not its charts.
+- **Setup 2's left pedal is sustain (CC 64)** in the v3.0 firmware factory Instrument 2
+  (`MB_SETUPS.A`: "65 ; SUSTAUN"); the manual's body text ("does NOT respond to sustain
+  pedal") is stale prose. Section 2.4 follows the firmware; "no pitch bend" stands
+  (the left wheel is OFF in both sources).
