@@ -20,7 +20,7 @@ values, defaults, factory contents, and error codes were additionally cross-chec
 the v3.0 firmware source (seanrutsch/MIDIBoard_Source, 65C02 assembly); where the firmware
 contradicts the manual — or an OCR artifact misled a manual chart — this document follows
 the **firmware** (it defines what a user's actual v3.0 unit does and what a factory restore
-must write) and notes the discrepancy in [Section 10](#10-ocr-ambiguities-resolved-against-the-v30-firmware-source).
+must write) and notes each discrepancy at the affected value.
 
 **Scope note.** The MIDIBoard is a standalone master controller. Its onboard editing
 always targets its *own* memory (Setups, Instruments, MIDI lists, Master Parameters). It
@@ -151,7 +151,7 @@ Non-default values of the factory demonstration Setups (the reference data for a
 Note: in the manual's Appendix 1 charts, Setups **10 and 11 are transposed** — the
 "SETUP 10" chart prints Setup 11's arpeggio values (latch mode, shift, tempo, limit,
 limit option) and vice versa. The values above follow the v3.0 firmware factory records,
-which agree with the manual's own *body text* (page 145); see Section 10.
+which agree with the manual's own *body text* (page 145).
 
 ### 2.5 App-Side Data Model (Mirror of Device Memory)
 
@@ -302,7 +302,7 @@ Conventions: values are exactly what the keypad displays/enters (the OFFSET rule
 MIDI-destination parameters is covered in Section 5.3). "Default" = the documented
 default value, which for Instruments equals factory Instrument 1 and for Setups equals
 the default Setup (Setups 12–99). Ranges that looked ambiguous in the OCR manual are
-resolved against the v3.0 firmware — see Section 10.
+resolved against the v3.0 firmware.
 
 ### 4.1 Setup Parameters (25 of 30 exist: P1, P2, P10–P14, P20–P30)
 
@@ -419,7 +419,7 @@ re-shifts that amount in the opposite direction (adds slight randomness).
 | 37 | Right pedal destination | same as P14 (offset) | 65 (= MIDI#64 sustain pedal) | Polarity auto-calibrated at power-up; TUNE REQUEST recalibrates |
 | 38 | Right pedal on-value | 0–127 | 127 | Values other than 0/127 may behave unpredictably on some slaves |
 | 39 | Right pedal off-value | 0–127 | 0 | Same caveat |
-| 40 | Left pedal destination | same as P14 (offset) | **67** (= MIDI#66 sostenuto, via offset; v3.0 firmware factory value) | **Corrected in this document (68 → 67):** the manual's body text says 68, but its own Appendix-1 chart and the firmware store **67** — see Section 10 |
+| 40 | Left pedal destination | same as P14 (offset) | **67** (= MIDI#66 sostenuto, via offset; v3.0 firmware factory value) | **Corrected in this document (68 → 67):** the manual's body text says 68, but its own Appendix-1 chart and the firmware store **67** |
 | 41 | Left pedal on-value | 0–127 | 127 | Same caveat as P38 |
 | 42 | Left pedal off-value | 0–127 | 0 | Same caveat as P39 |
 | 43 | Left wheel secondary destination | same as P14; active only in mode 3 (dual), engaged on pull-forward | 0 (none) | |
@@ -439,7 +439,7 @@ played release velocity.
 - `2` Normal curve; silent release.
 - `3` **Reversed velocity curve** — follows the normal curve up to about 75% keystroke
   force, then folds back toward zero at full force; real Note Off. *(Not an on/off
-  swap — the earlier reading of this option was wrong; Section 10.)*
+  swap — the earlier reading of this option was wrong.)*
 - `4` Reversed curve; silent release.
 
 The Arpeggiator reuses this option for arpeggio notes (Setup P28 fixed-velocity
@@ -801,85 +801,3 @@ what the MIDIBoard outputs with it.
 | MIDIscope (8) | **Live monitor** — WebMIDI in/out inspector of the device's traffic, 100-event ring buffer, SysEx window |
 | Arp engine semantics (5.5) | Optional **arp preview** — in-browser arpeggiation for quick what-ifs (latch modes, play orders, shift/limit); the user's real device + synth chain is always available for authoritative audition |
 | Memory Protect (6.2) | **Protect handling** — `40 err` recovery flow (physical switch on the unit) + optional client-side write gate |
-
-## 10. OCR Ambiguities, Resolved Against the v3.0 Firmware Source
-
-The eight items below were open OCR ambiguities in the manual; each is now resolved from
-the v3.0 firmware source (seanrutsch/MIDIBoard_Source, 65C02 assembly). Where the
-firmware and the manual disagree, this document follows the **firmware** — it defines
-what a user's actual v3.0 unit does, and what a factory restore must write — and notes
-the discrepancy at the affected value.
-
-1. **Instrument P3 range** (printed "0, 99 semitones") → resolved as **−99…+99**,
-   negatives via complement entry. The firmware's transpose field is documented "-99 TO
-   +99" (`MB_STORAGE.A` ITRANSP) and its increment/decrement stops at the ends; the
-   manual's wording is an OCR artifact of the signed range. Section 4.2 prints it as
-   such.
-2. **Setup P25 range and default** (printed "0, +1–12") → resolved as **−12…+12**
-   (negatives via complement entry; Immediate Access displays the signed range,
-   `MB_IMMEDACC.A` AIMNSD) with **default 0** (the factory template; `MB_EDIT.A`
-   SUPED documents "SHIFT AMOUNT, -12 TO +12"). Factory *Setup 1* uses +12.
-   Sections 4.1 and 2.4 print the corrected range/default.
-3. **Instrument P4 default** (OCR "a)") → resolved as **1**: the factory Instrument 1
-   record stores "# OF MONO CHANNELS=1, BASIC CHANNEL=1" (`MB_SETUPS.A` FAINSTR).
-4. **Left pedal destination P40 (flag)** → **corrected in this document: 68 → 67**
-   (= MIDI#66 sostenuto via the +1 offset). The manual's body text says 68, but its own
-   Appendix-1 factory chart prints "67 … MIDI 66" and the v3.0 firmware's factory
-   Instrument 1 stores **67** (`MB_SETUPS.A` FAINSTR: "LEFT PEDAL TO MIDI 66
-   (SOSTENUDO)"). Since a web-app factory restore writes this byte, Section 4.2 follows
-   the firmware (67), and Section 5.3's reference list now reads "64 sustain,
-   65 portamento, 66 sostenuto, 67 soft pedal" per the official MIDI spec — which
-   assigns CC 66 to sostenuto, so the firmware label is standard-conformant and it is
-   the manual's body text that mislabels. **This flips which OCR reading was right; it
-   is the most consequential correction in this document.**
-5. **Instrument P10 options** (garbled by OCR) → all five verified from the firmware's
-   key-velocity path (`MB_PLAY.A`): `0` fixed velocity from P47 + silent release
-   (zero-velocity Note On); `1` normal curve + real Note Off carrying the played
-   release velocity (**factory default**; the manual's "Send Attack and Release
-   Velocity"); `2` normal curve + silent release; `3` **reversed velocity curve** —
-   follows the normal curve up to about 75% keystroke force, then folds back toward
-   zero at full force — + real Note Off; `4` reversed curve + silent release. The
-   earlier "on/off velocities swapped" reconstruction of option 3 was **wrong**: it is
-   a curve reversal, not an on/off swap. The Arpeggiator reuses this option for
-   arpeggio notes (Setup P28 fixed-velocity path). Section 4.2 was rewritten
-   accordingly.
-6. **MIDI list P2 range** (body text 0–16 vs error-code entry "1–16 or 99") → resolved
-   as **0–16, plus sentinel 99 = Arpeggiator note-list marker**. The firmware documents
-   the field "CHANNEL MODIFIER, 0-16; 99=ARPEGGIATOR NOTE LIST" (`MB_STORAGE.A`
-   MLCHAN), and the editor accepts ≤ 16, clamping entries of 17–99 to 99
-   (`MB_EDIT.A` VALLVAL). This explains both the format-flag-99 requirement in
-   Section 4.5 and error code 48's range (Section 7). Sections 4.4/7 print the
-   corrected range.
-7. **Error codes** → the three unnumbered conditions between 52 and 56 are **53**
-   (illegal Instrument parameter value — `MB_EDIT.A` SLVAL), **54** (invalid Setup
-   parameter number — valid: 1, 2, 10–14, 20–30; `MB_EDIT.A` SUPEPM), and **55**
-   (invalid Setup parameter value); Section 7's merged row is now split into three.
-   Power-up codes: `01` ROM checksum; `02–04` page-zero / stack / scratch RAM;
-   `05` Setup memory corrupt/non-v3 (RESTORE?); `06` checksum; `07` post-restore
-   memory test; **8 unassigned** (no such test exists in the firmware — the manual's
-   skip is faithful); `09` serial I/O chip; `10–12` VIA register / timer / interrupt
-   tests (`MB_DIAGS.A`); `13/14` ADC zero-voltage calibration. The manual also prints
-   codes **41** and **49**, unassigned in v3.0 firmware (reserved). Errors display as
-   the code number in PARAM plus "err" in VALUE, acknowledged with SHFT-CANC
-   (`MB_DISPSUBS.A` ERRORD). Note: `MB_TEST.A` in the source is a data-logging helper,
-   not the self-test (a red herring). Section 7 was updated accordingly.
-8. **Layout artifacts** ("J - 10" for "1–10", a P30 label OCR'd as "3.0") → resolved
-   by normalization; not firmware-verifiable, and none changed a parameter value —
-   except one: the Setup-9 chart's garbled "3.0 Limit_Option" label hides P30 = **4**
-   (the firmware decodes to panel 4, and the manual's "bounce between 12 and -12"
-   agrees), while the Setup-1 chart variant is P30 = **3**. Section 2.4 now prints
-   both correctly.
-
-Two further manual-vs-firmware discrepancies surfaced while verifying the factory records
-(not OCR ambiguities, but they change documented values):
-
-- **The Appendix 1 charts for Setups 10 and 11 are transposed.** The "SETUP 10" chart
-  prints Setup 11's arpeggio values (latch mode, shift, tempo, limit, limit option) and
-  vice versa. Section 2.4 follows the firmware: S10 = latch with overplay, shift +3 /
-  limit 12 (one octave), bidirectional bounce, 710 bpm; S11 = latch and add, shift +12
-  / limit 36 (three octaves), stop-at-limit, 840 bpm. The manual's own body text
-  (page 145) agrees with the firmware, not its charts.
-- **Setup 2's left pedal is sustain (CC 64)** in the v3.0 firmware factory Instrument 2
-  (`MB_SETUPS.A`: "65 ; SUSTAUN"); the manual's body text ("does NOT respond to sustain
-  pedal") is stale prose. Section 2.4 follows the firmware; "no pitch bend" stands
-  (the left wheel is OFF in both sources).
