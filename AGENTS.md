@@ -24,6 +24,7 @@ WebMIDIBoard is a browser-based WebMIDI editor for the Kurzweil MIDIBoard.
 | `.github/PULL_REQUEST_TEMPLATE.md` | Pull request template. |
 | `.github/workflows/ci.yml` | CI: Markdown lint + workflow (actionlint) lint. |
 | `.markdownlint.json` | markdownlint configuration used by CI and local checks. |
+| `docs/` | Project reference documentation (e.g., hardware capability specifications that guide application design). |
 
 ## Commands
 
