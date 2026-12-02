@@ -2,7 +2,7 @@
 
 ## Steps
 
-Phase 0: - [ ] 01 Decisions  - [ ] 02 Record inventory  - [ ] 03 Encodings  - [ ] 04 Checksum/versions
+Phase 0: - [x] 01 Decisions  - [ ] 02 Record inventory  - [ ] 03 Encodings  - [ ] 04 Checksum/versions
          - [ ] 05 SysEx framing  - [ ] 06 Fixtures  - [ ] 07 Audit  - [ ] 08 Hardware checklist
 Phase 1: - [ ] 09 package.json  - [ ] 10 tsconfig/vite  - [ ] 11 CI  - [ ] 12 Docs sync
 Phase 2: - [ ] 13 Schema  - [ ] 14 Model  - [ ] 15 Factory  - [ ] 16 Validation  - [ ] 17 Codecs
