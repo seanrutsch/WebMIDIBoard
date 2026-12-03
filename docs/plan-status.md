@@ -2,16 +2,16 @@
 
 ## Steps
 
-Phase 0: - [x] 01 Decisions  - [x] 02 Record inventory  - [ ] 03 Encodings  - [ ] 04 Checksum/versions
-         - [ ] 05 SysEx framing  - [ ] 06 Fixtures  - [ ] 07 Audit  - [ ] 08 Hardware checklist
-Phase 1: - [ ] 09 package.json  - [ ] 10 tsconfig/vite  - [ ] 11 CI  - [ ] 12 Docs sync
-Phase 2: - [ ] 13 Schema  - [ ] 14 Model  - [ ] 15 Factory  - [ ] 16 Validation  - [ ] 17 Codecs
-         - [ ] 18 SysEx
-Phase 3: - [ ] 19 Transport  - [ ] 20 Read-only sync  - [ ] 21 Write path  - [ ] 22 Cache/backups
-Phase 4: - [ ] 23 Shell+form  - [ ] 24 Setup editor  - [ ] 25 Setup params  - [ ] 26 Instrument
-         - [ ] 27 Master params  - [ ] 28 MIDI list  - [ ] 29 Arp list
-Phase 5: - [ ] 30 A/B preview  - [ ] 31 Monitor  - [ ] 32 Arp preview  - [ ] 33 Convenience
-         - [ ] 34 Help
+Phase 0: - [x] 01 - [x] 02 - [ ] 03 - [ ] 04 - [ ] 05 - [ ] 06 - [ ] 07 - [ ] 08 - [ ] 09 - [ ] 10
+         - [ ] 11 - [ ] 12 - [ ] 13 - [ ] 14 - [ ] 15
+Phase 1: - [ ] 16 - [ ] 17 - [ ] 18 - [ ] 19
+Phase 2: - [ ] 20 - [ ] 21 - [ ] 22 - [ ] 23 - [ ] 24 - [ ] 25 - [ ] 26 - [ ] 27 - [ ] 28 - [ ] 29
+         - [ ] 30 - [ ] 31 - [ ] 32 - [ ] 33 - [ ] 34
+Phase 3: - [ ] 35 - [ ] 36 - [ ] 37 - [ ] 38 - [ ] 39 - [ ] 40 - [ ] 41 - [ ] 42 - [ ] 43 - [ ] 44
+         - [ ] 45
+Phase 4: - [ ] 46 - [ ] 47 - [ ] 48 - [ ] 49 - [ ] 50 - [ ] 51 - [ ] 52 - [ ] 53 - [ ] 54 - [ ] 55
+         - [ ] 56 - [ ] 57
+Phase 5: - [ ] 58 - [ ] 59 - [ ] 60 - [ ] 61 - [ ] 62 - [ ] 63
 
 ## Hardware gates reached
 
