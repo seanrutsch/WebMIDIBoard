@@ -1,6 +1,7 @@
 # Plan status
 
 ## Steps
+
 Phase 0: - [x] 01 - [x] 02 - [ ] 03 - [ ] 04 - [ ] 05 - [ ] 06 - [ ] 07 - [ ] 08 - [ ] 09 - [ ] 10
          - [ ] 11 - [ ] 12 - [ ] 13 - [ ] 14 - [ ] 15
 Phase 1: - [ ] 16 - [ ] 17 - [ ] 18 - [ ] 19
@@ -13,6 +14,7 @@ Phase 4: - [ ] 46 - [ ] 47 - [ ] 48 - [ ] 49 - [ ] 50 - [ ] 51 - [ ] 52 - [ ] 53
 Phase 5: - [ ] 58 - [ ] 59 - [ ] 60 - [ ] 61 - [ ] 62 - [ ] 63
 
 ## Hardware gates reached
+
 (none)
 
 ## Contracts (exact exported signatures, added by the run that creates them)
