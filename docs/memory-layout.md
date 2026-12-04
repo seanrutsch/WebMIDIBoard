@@ -216,9 +216,9 @@ Worked examples (absolute offsets):
 
 Section 1 fixed *where* each record and field lives; section 2 fixes what the bytes
 mean. Each subsection documents one parameter's value encoding: stored range, panel
-(display/entry) range, and the conversion in both directions. Only tempo is specified
-here; P20/P21/P22/P30, MIDI-destination offsets, and the consolidated sweep/round-trip
-table are steps 04–06.
+(display/entry) range, and the conversion in both directions. Tempo (P26) is specified
+in §2.1; the simple parameters P20/P21/P22/P30 in §2.2; the MIDI-destination offsets
+(step 05) and the consolidated sweep/round-trip table (step 06) follow.
 
 ### 2.1 Tempo (P26): Setup record byte +15, `SATEMPO`
 
@@ -356,3 +356,131 @@ boundary. Tag `src`.
 40-406". The live `ECODTPO`/`DCODTPO` tables (1–14 sources; 40–999 displayed) and
 doc §4.1 contradict them; the code tables win (they are what v3.0 executes). Tag
 `src`.
+
+### 2.2 Simple setup parameters (P20/P21/P22/P30)
+
+These four are the "simple" setup parameters: small integers with no piecewise scale.
+P20/P21/P22 share one record byte, `SREGLCM` (+14); P30 shares `SNSSRTG` (+12)
+(§1.5). Every panel boundary passes through the same three services
+(`MB_LDSTSUBS.A`): `SVALGET` (value in display units), `SVALSTO` (store from display
+units — its header notes "EXCEPT FOR #26 [TEMPO]"), and `SVALVAL` (validate; header:
+"CODED UNITS (=DISPLAY UNITS EXCEPT FOR PARAMETER #26)"). The ±-button path `SUPEVI`
+(`MB_EDIT.A:812`) is get → ±1 → validate → store in display units; the
+immediate-access buttons instead manipulate the working variables directly (e.g.
+`AIMLCM` cycles latch mode 0–4 with wrap, `MB_IMMEDACC.A:386`). All facts below are
+tagged against firmware commit `2989d47`.
+
+**Shared byte `SREGLCM` (setup +14).** Label: "BITS 6-7=LATCH CONTROL SOURCE, 3-5=
+LATCH MODE, 0-2=REGION SELECTOR" (`MB_STORAGE.A:500`). Save packs
+`(ARLTCHC << 6) | (ARLTCHM << 3) | ARREGON` (`MB_XPCMSUBS.A:MVTOSU:87`); recall
+unpacks in reverse (`MVFRSU:242-252`): `ARREGON = byte & $07`,
+`ARLTCHM = (byte >> 3) & $07`, `ARLTCHC = byte >> 6`.
+
+**Shared byte `SNSSRTG` (setup +12).** Label: "BIT 7=SIGN OF NOTE SHIFT AMOUNT,
+4-6=NOTE SHIFT OPTION, 0-3=RETRIG SETTING" (`MB_STORAGE.A:496`) — the P30 field is
+bits 4–6; bit 7 (shift sign) and the retrigger nibble belong to other parameters.
+Save first stores sign|retrigger, then ORs in `ARSHFOP` shifted left 3 bits
+(`MVTOSU:58-65`) — the option is kept *doubled* in VRAM (field in bits 1–3), so the
+shift lands a single field value in bits 4–6. Recall is the reverse: `LSRN #3`,
+`AND #$0E` (`MVFRSU:231-235`).
+
+#### 2.2.1 P20 — Arpeggiator region selection (`SREGLCM` bits 0–2, `ARREGON`)
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Field location | `SREGLCM` bits 0–2 (setup +14) | `src` | `MB_STORAGE.A:500`; §1.5 |
+| Stored range | 3-bit field, values 0–7; the editor can write every value | `src` | `MVTOSU:87`/`MVFRSU:243`; `SVALCAT` "(0-7)" |
+| Panel range | 0–7, **raw — panel = stored** (no transform; confirmed, not assumed) | `src`+`doc` | `SVLG06`/`SVLS06` both as-is; doc §4.1 P20 "0–7" |
+| Validation | 0–7 in display units (fail above 7) | `src` | `SVLV06`, `MB_LDSTSUBS.A:756` |
+| Panel semantics | 0 entire kbd (off); 1/4 lower; 2/5 middle; 3/6 upper; 7 entire kbd (on) — bit 2 selects arp on/off at recall | `src`+`doc` | region mask table `ARPPGT1 = $07,$01,$02,$04,$01,$02,$04,$07` (`MB_ARPPEG.A:191`); `MVFRSU:268-270`; doc §4.1 P20 |
+| Factory cross-check | FASETUP Setup 1 `SREGLCM` = $C0 → region field 0 (entire kbd, off) | `src`+`doc` | `MB_SETUPS.A:42`; doc §4.1 default 0 |
+
+Conversion both ways is the identity: `panel = field; field = panel`.
+
+| Panel | Field (dec) | Field (hex) | Segment / note |
+| --- | --- | --- | --- |
+| 0 (entire kbd, off — factory default) | 0 | $0 | min: raw |
+| 4 (lower, on) | 4 | $4 | interior: raw |
+| 7 (entire kbd, on) | 7 | $7 | max: raw |
+
+#### 2.2.2 P21 — Latch control source (`SREGLCM` bits 6–7, `ARLTCHC`)
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Field location | `SREGLCM` bits 6–7 (setup +14) | `src` | `MB_STORAGE.A:500`; §1.5 |
+| Stored range | 2-bit field, values 0–3 — **stored = panel − 1** (display adds 1; store subtracts 1) | `src`+`doc` | `SVLG08` (`INC A`); `SVLS08` (`DEC A`); doc §4.1 P21 "1–4" |
+| Panel↔controller mapping | panel 1 = right pedal (stored 0); 2 = left pedal (1); 3 = Button 3 (2); 4 = Button 4 (3) | `src`+`doc` | latch-controller tables `ARPPGT2 = PEDALS0,PEDALS0,BLEDOLD,BLEDOLD`, `ARPPGT3 = $40,$80,$04,$02` (`MB_ARPPEG.A:192-193`); doc §4.1 P21 |
+| Validation | 1–4 in display units (fail on zero or above 4) | `src` | `SVLV08`, `MB_LDSTSUBS.A:759` |
+| Factory cross-check | FASETUP Setup 1 `SREGLCM` = $C0 → stored 3 = panel 4 (Button 4) | `src`+`doc` | `MB_SETUPS.A:42`; doc §4.1 default 4 |
+
+Decode (stored → panel): `panel = stored + 1` (`SVLG08`). Encode (panel → stored):
+`stored = panel − 1` (`SVLS08`).
+
+| Panel | Stored (dec) | SREGLCM high bits (hex) | Segment / note |
+| --- | --- | --- | --- |
+| 1 (right pedal) | 0 | $00 | min: stored = panel − 1 |
+| 3 (Button 3) | 2 | $40 | interior: stored = panel − 1 |
+| 4 (Button 4 — factory default) | 3 | $C0 | max: stored = panel − 1 |
+
+#### 2.2.3 P22 — Latch mode (`SREGLCM` bits 3–5, `ARLTCHM`)
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Field location | `SREGLCM` bits 3–5 (setup +14) | `src` | `MB_STORAGE.A:500`; §1.5 |
+| Stored range | 3-bit field; the editor writes only 0–4 — values 5–7 are unreachable from any panel path (validator caps at 4) | `src` | `SVLV10`; `AIMLCM`; `SVALCAT` "(0-4)" |
+| Panel range | 0–4, **raw — panel = stored** (confirmed: display and store are both as-is) | `src`+`doc` | `SVLG10`/`SVLS10`; doc §4.1 P22 "0–4" |
+| Validation | 0–4 in display units (fail above 4) | `src` | `SVLV10`, `MB_LDSTSUBS.A:760` |
+| Panel semantics | 0 latching off; 1 latch + overplay; 2 latch + arpeggiation; 3 latch and add; 4 automatic | `src`+`doc` | mode-4 special case (`ARPPEG3`, `MB_ARPPEG.A:168`); doc §4.1 P22 table |
+| Factory cross-check | FASETUP Setup 1 `SREGLCM` = $C0 → mode 0 (factory default); Setup 2 $CF → mode 1 | `src`+`doc` | `MB_SETUPS.A:42,55`; doc §4.1 default 0 |
+
+Conversion both ways is the identity: `panel = field; field = panel` (field limited
+to 0–4 by the validator even though it is a 3-bit field).
+
+| Panel | Field (dec) | Segment / note |
+| --- | --- | --- |
+| 0 (latching off — factory default) | 0 | min: raw |
+| 3 (latch and add) | 3 | interior: raw |
+| 4 (automatic — editor maximum) | 4 | max: raw; field could hold 5–7 in a corrupted dump, but no editor path can write them |
+
+#### 2.2.4 P30 — Limit option at shift limit (`SNSSRTG` bits 4–6, `ARSHFOP`)
+
+P30 has **three** representations. The record field is `SNSSRTG` bits 4–6; the VRAM
+working value `ARSHFOP` keeps it *doubled* (field in bits 1–3, so the engine can use
+it directly as an even vector index); the panel shows field + 1.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Field location | `SNSSRTG` bits 4–6 (setup +12) | `src` | `MB_STORAGE.A:496`; §1.5 |
+| Stored range (record field) | 3-bit field, values 0–6 — **stored = panel − 1** (see discrepancy below) | `src`+`doc` | `MVTOSU:58-65`; `MVFRSU:231-235`; doc §4.1 P30 "1–7" |
+| VRAM representation | `ARSHFOP = field << 1` — even values $00–$0C; `LDX ARSHFOP; JMP (ARNOCYT),X` indexes the 7-entry behavior table with this even value | `src` | `MB_STORAGE.A:107`; `MB_ARPPEG.A:ARNOCYC/ARNOCYT` (823-836) |
+| Panel range | 1–7, **stored = panel − 1** (display halves then adds 1; store subtracts 1 then doubles) | `src`+`doc` | `SVLG24` (`LSR A; INC A`); `SVLS24` (`DEC A; ASL A`) |
+| Validation | 1–7 in display units (fail on zero or above 7) | `src` | `SVLV24`, `MB_LDSTSUBS.A:788` |
+| Panel semantics (engine table) | 1 stop at limit; 2 reset to zero, resume shifting; 3 unipolar bounce (hard); 4 bipolar bounce (hard); 5–7 the soft/floating versions of 2/3/4 | `src`+`doc` | table comments at `ARNOCYT` (`MB_ARPPEG.A:830-836`: ONCE, UNIDIR HARD/BOUNCE HARD/BIDIR BOUNCE HARD, then SOFT variants) — entry numbers equal panel values; doc §4.1 P30 table |
+| Factory cross-check | FASETUP Setup 1 `SNSSRTG` = $20 → field 2 = panel 3 (unipolar bounce) | `src`+`doc` | `MB_SETUPS.A:40`; doc §4.1 default **3** |
+
+Decode (stored → panel): `panel = field + 1`, equivalently `(ARSHFOP >> 1) + 1`
+(`SVLG24`). Encode (panel → stored): `field = panel − 1` — the editor stores
+`(panel − 1) << 1` in `ARSHFOP` (`SVLS24`: `DEC A; ASL A`), and save then shifts the
+field into record bits 4–6 (`MVTOSU: ASLN A,3`).
+
+| Panel | Field bits 4–6 (dec) | `ARSHFOP` VRAM (hex) | Engine entry | Segment / note |
+| --- | --- | --- | --- | --- |
+| 1 (stop at limit) | 0 | $00 | `ARNOC1` ONCE | min: stored = panel − 1 |
+| 3 (unipolar bounce — factory default) | 2 | $04 | `ARNOC3` UNIDIR BOUNCE HARD | interior: stored = panel − 1 |
+| 7 (bipolar bounce, floating) | 6 | $0C | `ARNOC7` BIDIR BOUNCE SOFT | max: stored = panel − 1 |
+
+**Discrepancy notes (feeds the §5 audit, step 13).**
+
+- **P30 direction is inverted in the step brief.** The step 04 instructions said "stored
+  value is panel + 1"; the firmware does the opposite — `SVLS24` is `DEC A; ASL A`
+  (stored field = panel − 1) and `SVLG24` is `LSR A; INC A` (display = stored/2 + 1).
+  Per the ground rules the firmware source wins. Doc §4.1 (panel 1–7) is consistent
+  with stored = panel − 1, so no doc change is needed — only the brief's hint was
+  inverted. Tag `src`.
+- **Stale comment:** `MB_STORAGE.A:107` labels `ARSHFOP` "(0,2,4,6)" — the valid
+  doubled values are $00–$0C (options 1–7 → field 0–6); the comment lists only half
+  of them. Tag `src`.
+- **Stale comment:** `MB_LDSTSUBS.A:711` (the `SVALVAJ` category-8 entry) reads
+  "LATCH CONTROLLER, NOTE SHIFT OPTION" — `SVALCAT` maps P30 to category 24
+  (`SVLV24`), so the note-shift-option reference on category 8 is a copy-paste leftover;
+  only P21 uses category 8. Tag `src`.
