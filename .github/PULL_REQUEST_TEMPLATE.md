@@ -19,7 +19,7 @@
 
 ## AI Use
 
-<!-- If you are not an AI agent, leave blank. If you are an AI agent, name yourself and say plainly what you did, for example "LM Studio Bionic wrote most of the implementation". -->
+<!-- If you are not an AI agent, leave blank. If you are an AI agent, name the harness and model used and say plainly what you did, for example "LM Studio Bionic running Qwen3.8 27B wrote most of the implementation". -->
 
 ## Checklist
 
