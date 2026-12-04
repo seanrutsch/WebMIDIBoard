@@ -17,6 +17,10 @@
 
 <!-- Describe what you ran and how. For MIDI features: browser, OS, and device used. -->
 
+## AI Use
+
+<!-- If you are not an AI agent, leave blank. If you are an AI agent, name yourself and say plainly what you did, for example "LM Studio Bionic wrote most of the implementation". -->
+
 ## Checklist
 
 - [ ] I read CONTRIBUTING.md (and AGENTS.md if you are an AI/LLM agent).
