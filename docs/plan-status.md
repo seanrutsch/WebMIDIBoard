@@ -2,7 +2,7 @@
 
 ## Steps
 
-Phase 0: - [x] 01 - [x] 02 - [x] 03 - [ ] 04 - [ ] 05 - [ ] 06 - [ ] 07 - [ ] 08 - [ ] 09 - [ ] 10
+Phase 0: - [x] 01 - [x] 02 - [x] 03 - [x] 04 - [ ] 05 - [ ] 06 - [ ] 07 - [ ] 08 - [ ] 09 - [ ] 10
          - [ ] 11 - [ ] 12 - [ ] 13 - [ ] 14 - [ ] 15
 Phase 1: - [ ] 16 - [ ] 17 - [ ] 18 - [ ] 19
 Phase 2: - [ ] 20 - [ ] 21 - [ ] 22 - [ ] 23 - [ ] 24 - [ ] 25 - [ ] 26 - [ ] 27 - [ ] 28 - [ ] 29
@@ -22,11 +22,13 @@ Phase 5: - [ ] 58 - [ ] 59 - [ ] 60 - [ ] 61 - [ ] 62 - [ ] 63
 - Step 01: none — docs only.
 - Step 02: none — docs only (`docs/memory-layout.md` Section 1; no code interfaces).
 - Step 03: none — docs only (`docs/memory-layout.md` §2.1 tempo (P26) encoding; no code interfaces).
+- Step 04: none — docs only (`docs/memory-layout.md` §2.2 simple setup-parameter encodings P20/P21/P22/P30; no code interfaces).
 
 ## Deviations
 
 - Step 01: the index template places section headings directly above content; blank lines were added so `markdownlint-cli2` passes (CI lints all Markdown).
 - Step 03: `docs/memory-layout.md`'s header said encodings/checksum/SysEx framing "are owned by plan steps 03–05" (pre-migration numbering); corrected to "steps 03–10 (§2, §3 and §4 below)".
+- Step 04: the step brief hinted P30's stored value is panel + 1; the firmware (`SVLS24`/`SVLG24`) implements stored = panel − 1. Firmware wins; documented in `docs/memory-layout.md` §2.2 discrepancy notes.
 
 ## Open questions
 
