@@ -15,7 +15,7 @@ Every fact carries one evidence tag (plan index, "Evidence levels"):
 
 Firmware source overrides docs; discrepancies are logged in §1.7. Section 1 (this step)
 covers region and records only — bit-level value encodings, the checksum algorithm, and
-SysEx framing are owned by plan steps 03–05.
+SysEx framing are owned by plan steps 03–10 (§2, §3 and §4 below).
 
 ## 1. Region and records (step 02)
 
@@ -211,3 +211,148 @@ Worked examples (absolute offsets):
   SysEx path transfers exactly 8192 bytes, so the doc's statement is correct for what
   the app will read/write; `ENVRAM` is a conservative firmware boundary. Both are
   recorded in §1.1; not a contradiction.
+
+## 2. Stored-vs-panel encodings (steps 03–06)
+
+Section 1 fixed *where* each record and field lives; section 2 fixes what the bytes
+mean. Each subsection documents one parameter's value encoding: stored range, panel
+(display/entry) range, and the conversion in both directions. Only tempo is specified
+here; P20/P21/P22/P30, MIDI-destination offsets, and the consolidated sweep/round-trip
+table are steps 04–06.
+
+### 2.1 Tempo (P26): Setup record byte +15, `SATEMPO`
+
+Setup parameter P26 (arpeggiator tempo source / rate) is the one setup field whose
+stored byte is a **code** rather than the displayed value: sources 1–14 and fixed
+tempos 40–999 bpm all map into one byte, the fixed part on a piecewise scale. Setup
+record offset +15 (§1.5), field label `SATEMPO` (`MB_STORAGE.A:502`).
+
+**Storage flow.** The code byte is stored verbatim — no nibble packing, unlike the
+neighboring arp fields (§1.5): save writes it as-is (`MB_XPCMSUBS.A:MVTOSU`,
+`LDA ARTEMPO; STA SATEMPO`) and recall loads it as-is (`MVFRSU`). Conversion to/from
+bpm happens only at the panel boundary: display via `DISATPO`
+(`MB_DISPSUBS.A:129`), keypad entry via `INPATPO` (`MB_MATHSUBS.A:118`).
+
+| Fact | Value | Tag | Firmware ref (commit `2989d47`) / doc ref |
+| --- | --- | --- | --- |
+| Stored byte | one full byte holding the code; sources and fixed tempos share it | `src`+`doc` | `MB_STORAGE.A:SATEMPO`; doc §4.1 P26 |
+| Editable codes | 0–13 (sources) and 20–255 (fixed); 14–19 reserved, never written by the editor | `src`+`doc` | `MB_LDSTSUBS.A:SVLV18`; doc §4.1 "1–14, or fixed 40–999 bpm" |
+| Fixed scale | piecewise: code 20–80→40–100 (×1), 81–155→102–250 (×2), 156–205→255–500 (×5), 206–254→510–990 (×10), 255→shown as 999 | `src`+`doc` | `MB_MATHSUBS.A:592-595`; doc §4.1 tempo note |
+| Top code | 255 = internal 1000 bpm, displayed as 999 | `src`+`doc` | `MB_MATHSUBS.A:ECODTPO`; doc §4.1 "999" |
+
+**Piecewise scale.** The firmware table behind both directions
+(`MB_MATHSUBS.A:592-595`): coded breakpoints `DCODTT1 = 20,80,155,205`, base tempos
+`DCODTT2/3 = 40,100,250,500` bpm, step multiples `DCODTT4 = 1,2,5,10`.
+
+| Segment | Coded byte range | Panel bpm (decoded) | Decode formula | Tag |
+| --- | --- | --- | --- | --- |
+| Sources | 0–13 | — (panel shows source number = code + 1: Slider A, Slider B, Pedal 1/2, MIDI clock) | `panel = code + 1` (no bpm; sources are dynamic) | `src`+`doc` |
+| Reserved | 14–19 | — (editor cannot produce; display would show code + 1 = 15–20) | — (never decoded as a tempo or source by the editor path) | `src` |
+| F1 | 20–80 | 40–100, step 1 | `bpm = 40 + (code − 20) × 1` | `src`+`doc` |
+| F2 | 81–155 | 102–250, step 2 | `bpm = 100 + (code − 80) × 2` | `src`+`doc` |
+| F3 | 156–205 | 255–500, step 5 | `bpm = 250 + (code − 155) × 5` | `src`+`doc` |
+| F4 | 206–255 | 510–990, step 10; code 255 shown as 999 | `bpm = 500 + (code − 205) × 10` (code 255 → internal 1000, shown as 999) | `src`+`doc` |
+
+Source *semantics* (panel 1–4 = Slider A, Slider B, Pedal 1/2 — dynamic; panel 5–13
+= external MIDI clock at 96/48/24/12/8/6/4/3/2 clocks per beat; 14 = external clock,
+1 cpb) is runtime behavior, not part of the stored encoding: sources store no bpm at
+all. Tag `src` (`MB_ARPPEG.A:ARCTPO`, table `ARCTMT7`) + doc §4.1 P26 sources.
+
+**Decode (coded byte → panel).** `DCODTPO` (`MB_MATHSUBS.A:560`) plus the display
+special case in `DISATPO`:
+
+```text
+decode(code):                                     # code = SATEMPO byte, 0-255
+    if code < 20:                                # sources (and the reserved 14-19)
+        return source = code + 1                 # panel shows 1-20; 15-20 are reserved
+    i = largest index with code >= [20, 80, 155, 205][i]    # table search
+    bpm = [40, 100, 250, 500][i] + (code - [20, 80, 155, 205][i]) * [1, 2, 5, 10][i]
+    return 999 if bpm == 1000 else bpm           # code 255 is internally 1000
+```
+
+`DCODTPO`'s table search assumes its input is 20–255 and underflows below 20, so the
+firmware never calls it for codes < 20; an app decoding a dump must special-case
+codes 14–19 as reserved/invalid rather than presenting them as sources 15–20.
+
+**Encode (panel entry → coded byte).** `INPATPO` + `ECODTPO`
+(`MB_MATHSUBS.A:528`):
+
+```text
+encode(entry):                                   # entry = keypad value, 0-999 (DECI16)
+    if entry < 15:                              # tempo sources
+        return entry - 1 if entry >= 1 else error(54)    # 1-14 -> code 0-13; 0 rejected
+    if entry < 40:                              # 15-39 (15-19 reserved; 20-39 below minimum)
+        error(54)                               # invalid setup parameter, re-enter
+    i = largest index with entry >= [40, 100, 250, 500][i]
+    n = entry - [40, 100, 250, 500][i]
+    step = [1, 2, 5, 10][i]
+    return [20, 80, 155, 205][i] + floor((n + step/2) / step)    # round-half-up
+```
+
+Rounding is half-**up**: `ECODTPO` adds ½ the step (integer) before integer-dividing,
+so a value exactly midway between two representable tempos rounds to the *higher*
+one. The display then re-shows the rounded value: entering 101 stores code 81 and
+shows 102; entering 995–999 stores code 255 and shows 999. Only representable panel
+values (integers 40–100; even 102–250; multiples of 5 in 255–495 plus the boundary
+values 100/250/500; multiples of 10 in 510–990; and 999) round-trip exactly.
+
+**Boundary and out-of-range behavior.**
+
+- **Decode:** every code 20–255 decodes; the only displayed-vs-internal mismatch is
+  code 255 (1000 → shown as 999). Codes 14–19 are reserved: the panel would show
+  them as "sources" 15–20, but the editor can never write them — an app must report a
+  stored 14–19 as invalid/reserved, not as a source. Tag `src` (`DISATPO`,
+  `DCODTPO`).
+- **Encode (keypad entry):** 0 → error 54; 1–14 → source codes 0–13 exactly;
+  15–39 → error 54 (re-enter); 40–999 → the rounded code above. Tag `src`
+  (`INPATPO`).
+- **± buttons:** increment/decrement the *coded byte* (setup-parameter-edit
+  `MB_EDIT.A:SUPEVI`; immediate-access `MB_IMMEDACC.A:AIMTMD`/`AIMTMI`), validated by
+  `SVLV18`, which accepts only 0–13 ∪ 20–255 — so stepping up from source 14 (code
+  13) lands on code 20 = 40 bpm, and stepping down from 40 bpm lands back on source
+  14. Within a fixed segment, ±1 code moves the tempo by that segment's step
+  (1/2/5/10 bpm) — the "scrolling steps" of doc §4.1. Tag `src`+`doc`.
+
+**Round-trip table.** Every row satisfies both pseudocodes above (verified across the
+full code/entry space); hex is the stored byte.
+
+| Panel | Coded (dec) | Coded (hex) | Segment / note |
+| --- | --- | --- | --- |
+| 1 (source, Slider A — factory default) | 0 | $00 | sources: min |
+| 5 (source, MIDI clock 96 cpb) | 4 | $04 | sources: interior |
+| 14 (source, MIDI clock 1 cpb) | 13 | $0D | sources: max |
+| — (reserved; editor rejects entry 15–39) | 14–19 | $0E–$13 | reserved gap |
+| 40 | 20 | $14 | F1 min (exact) |
+| 60 | 40 | $28 | F1 interior (exact) |
+| 100 | 80 | $50 | F1 max (boundary; exact) |
+| 102 | 81 | $51 | F2 min (boundary; exact) |
+| 150 | 105 | $69 | F2 interior (exact) |
+| 250 | 155 | $9B | F2 max (boundary; exact) |
+| 255 | 156 | $9C | F3 min (boundary; exact) |
+| 400 | 185 | $B9 | F3 interior (exact) |
+| 500 | 205 | $CD | F3 max (boundary; exact) |
+| 510 | 206 | $CE | F4 min (boundary; exact) |
+| 800 | 235 | $EB | F4 interior (exact) |
+| 990 | 254 | $FE | F4 max below top code (exact) |
+| 999 (shown; internal 1000) | 255 | $FF | top code: max |
+
+Rounding examples (panel entry → stored byte → re-shown panel): 101 → 81 ($51) →
+102; 249 → 155 ($9B) → 250; 498 → 205 ($CD) → 500; 991–994 → 254 ($FE) → 990;
+995–999 → 255 ($FF) → 999. Tag `src` (each row is the output of
+`ECODTPO`/`DCODTPO`).
+
+**Cross-check.** Factory Setup 1 stores tempo byte $00 (`MB_SETUPS.A:FASETUP`) =
+source 1 (Slider A), the doc §4.1 default. Tag `src`+`doc`.
+
+**Runtime note.** The arpeggiator clock does *not* use `DCODTPO`: `ARCTPO`
+(`MB_ARPPEG.A:1806`) maps codes 14–255 directly to timer counts via its own breakpoint
+table (treating the code as a "position" on a ≈34–1000 bpm scale), and codes 4–13
+select external MIDI clock rates. The stored byte is an opaque code to the timing
+engine; the app must preserve it verbatim in memory and convert only at the panel
+boundary. Tag `src`.
+
+**Discrepancy (feeds §5 audit, step 13).** Three stale comments — `MB_STORAGE.A:103`
+(ARTEMPO), `MB_EDIT.A:740`, `MB_ARPPEG.A:64` — say tempo is "displayed as 1-16,
+40-406". The live `ECODTPO`/`DCODTPO` tables (1–14 sources; 40–999 displayed) and
+doc §4.1 contradict them; the code tables win (they are what v3.0 executes). Tag
+`src`.
