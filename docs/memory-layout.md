@@ -668,3 +668,66 @@ Kurzweil defaults (122, 123) confirm the no-offset special range. Tag `src`+`doc
   category 10 (`VALV10`, 0–128 incl. sequencer one-shots); wheels use category 8
   (`VALV08`, 0–125). The pedal range matches P14's *documented* text (which lists
   122–128) but not P14's *editor* range. Tag `src`.
+
+### 2.4 Sweep and consolidated table (step 06)
+
+This section sweeps every firmware routine that **loads or stores** a Setup,
+Instrument, Master, or list record — looking for stored-vs-panel transforms not
+already documented in §2.1–§2.3 — then consolidates the result into one
+encoding table per parameter id (§2.4.2) and a master round-trip index
+(§2.4.3). All firmware references are to commit `2989d47` of
+`MIDIBoard_Source/src/`.
+
+**Scope.** In scope: the record compress/expand pair (`MB_XPCMSUBS.A`), the
+panel parameter layer (`MB_LDSTSUBS.A`: `VAL*` instrument, `SVL*` setup),
+addressing (`MB_MISCSUBS.A`), the edit/save flows (`MB_EDIT.A`,
+`MB_IMMEDACC.A`), power-up init (`MB_INIT.A`), the SysEx bulk paths
+(`MB_IOSUBS.A`), factory restore (`MB_DIAGS.A:RESTOR*`), the arpeggiator
+note-list capture (`MB_ARPPEG.A:ARCAPTR`), and the legacy cassette path
+(`MB_CASSETTE.A`). Out of scope: playback/VRAM consumers (`MB_PLAY.A`,
+`MB_TOUCHC.A`, `MB_SENDSUBS.A`) which decode already-loaded values rather
+than records; the NVRAM checksum (`NVRCKSG`/`NVRCKSC`) owned by step 07; and
+the v2.x→v3.x converter `MLOAD3`/`NVRCVRT` owned by step 08 (it is noted in
+the log row but not transformed here). Factory ROM data (`MB_SETUPS.A`:
+`FASETUP`/`FLSETUP`/`FAINSTR`/`FLINSTR`) is the *source* of §1.5 field
+contents, not a load/store routine.
+
+#### 2.4.1 Sweep log
+
+One row per routine, grouped into batches of ≤3; each batch is examined in one
+carry-over commit. "Touched" names the record kind(s) and direction at the
+NVRAM or panel boundary. Status: `todo` → `done (note)` as each batch is
+examined (§2.4.1 is updated in place; see §2.4.2 for the resulting transforms).
+
+| # | routine / file:lines | records touched | status |
+| --- | --- | --- | --- |
+| — | **Batch 1 — Setup record core** (`MB_XPCMSUBS.A`) | — | — |
+| 1 | `MVTOSU` — `MB_XPCMSUBS.A:35–135` | Setup (write: compress VRAM → record) | todo |
+| 2 | `MVFRSU` + `LDSETU1–7` — `MB_XPCMSUBS.A:136–289` | Setup (read: expand record → VRAM, retransmit) | todo |
+| — | **Batch 2 — Instrument record core** (`MB_XPCMSUBS.A`) | — | — |
+| 3 | `MVTOAI` — `MB_XPCMSUBS.A:291–458` | Instrument (read: record → active control block) | todo |
+| 4 | `MVFRAI` — `MB_XPCMSUBS.A:459–628` | Instrument (write: active control block → record) | todo |
+| — | **Batch 3 — Setup panel layer** (`MB_LDSTSUBS.A`) | — | — |
+| 5 | `SVALCAT` + `SVLV00–26` / `SVALVAL` — `MB_LDSTSUBS.A:668–805` | Setup (validate, panel units) | todo |
+| 6 | `SVLG00–24` / `SVALGET` — `MB_LDSTSUBS.A:807–895` | Setup (read, panel units) | todo |
+| 7 | `SVLS00–24` / `SVALSTO` — `MB_LDSTSUBS.A:897–975` | Setup (write, panel units) | todo |
+| — | **Batch 4 — Instrument panel layer** (`MB_LDSTSUBS.A`) | — | — |
+| 8 | `VALCAT` + `VALV00–26` / `VALVAL` — `MB_LDSTSUBS.A:30–225` | Instrument (validate, panel units) | todo |
+| 9 | `VALG00–26` / `VALGET` — `MB_LDSTSUBS.A:227–435` | Instrument (read, panel units) | todo |
+| 10 | `VALS00–26` / `VALSTO` — `MB_LDSTSUBS.A:441–660` | Instrument (write, panel units) | todo |
+| — | **Batch 5 — Addressing and master** | — | — |
+| 11 | `SETIADR`/`SETLADR` (+`INSCLSS`) — `MB_MISCSUBS.A:110–165` | Instrument + list (index → address, A-bank re-map) | todo |
+| 12 | `CALCSUA` — `MB_MISCSUBS.A:413–430` | Setup (index → address) | todo |
+| 13 | `MASTRS` save + `MSTRVAL` — `MB_EDIT.A:1528–1680` | Master (write + validate) | todo |
+| — | **Batch 6 — Edit-flow record I/O** (`MB_EDIT.A`) | — | — |
+| 14 | `INEOSV0–3` instrument save — `MB_EDIT.A:368–412` | Instrument (write, 32-byte copy of INSTR0) | todo |
+| 15 | `SUEOAD`/`SUEODL*` setup item add/delete — `MB_EDIT.A:530–720` | Setup item refs (write, direct byte edit) | todo |
+| 16 | `MLEDIT`/`MLEEDT*` + `VALLVAL` list edit/save — `MB_EDIT.A:1013–1290` | List (read into MLIST0, write back, direct) | todo |
+| — | **Batch 7 — Bulk and restore** | — | — |
+| 17 | `MIDUMP` — `MB_IOSUBS.A:94–155` | Whole region (read, SysEx out) | todo |
+| 18 | `MILOAD` (+`MLOAD3`) — `MB_IOSUBS.A:156–246` | Whole region (write, SysEx in; v3.x raw) | todo |
+| 19 | `RESTOR`/`RESTOR1–C` factory restore — `MB_DIAGS.A:1060–1185` | All records (write, ROM copy) | todo |
+| — | **Batch 8 — Remaining stores** | — | — |
+| 20 | `AIMSAV*` immediate-access save — `MB_IMMEDACC.A:305–420` | Setup (via MVTOSU) + list (note-list capture) | todo |
+| 21 | `ARCAPTR` arp note-list capture — `MB_ARPPEG.A:1678–~1740` | List (write, note-list variant §1.5) | todo |
+| 22 | `CASSDMP`/`CASSRES*` cassette — `MB_CASSETTE.A:60–417` | Whole region (legacy cassette; app out of scope) | todo |
