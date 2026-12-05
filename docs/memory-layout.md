@@ -484,3 +484,187 @@ field into record bits 4–6 (`MVTOSU: ASLN A,3`).
   "LATCH CONTROLLER, NOTE SHIFT OPTION" — `SVALCAT` maps P30 to category 24
   (`SVLV24`), so the note-shift-option reference on category 8 is a copy-paste leftover;
   only P21 uses category 8. Tag `src`.
+
+### 2.3 MIDI-destination offset encodings (Instrument P12, P14–P20, P22/P26/P30/P34, P37/P40, P43/P44)
+
+Every continuous source (wheels, sliders, gas pedals, mono pressure) and every switch
+source (buttons, piano pedals) can be aimed at a **MIDI-destination parameter**
+(doc §5.3, §4.2). All 15 such parameters are **Instrument** parameters; **no Setup
+parameter is a MIDI destination** — `SVALCAT` (`MB_LDSTSUBS.A:674`) assigns no
+destination category to any of the 30 Setup parameters, matching doc §4.1 (the
+Setup's stored-vs-panel offsets are P21/P30 and the coded tempo, §2.1/§2.2).
+All facts below are tagged against firmware commit `2989d47`.
+
+Two distinct facts, kept separate throughout this section:
+
+1. **Storage is verbatim.** The editor's get/store services are identity maps and the
+   save/recall routines copy bytes as-is, so **stored byte = panel value exactly**
+   (doc §5.3: "the memory holds the already-offset panel values").
+2. **The ±1 is a logical offset** between the MIDI CC number a user thinks in and
+   the stored destination number. The firmware applies it at *send* time: a stored
+   value < 122 sends CC `stored − 1`; the Kurzweil-proprietary values 122–128 send
+   their special messages with no offset; stored `0` disables the source.
+
+#### 2.3.1 The parameters (all 15, all Instrument)
+
+| Param | Name (doc §4.2) | Record field (§1.5) | Bit 7 of packed byte | VRAM working var (`MB_STORAGE.A`) | Family / editor range |
+| --- | --- | --- | --- | --- | --- |
+| P12 | Mono pressure destination | `IMONOPD` +5, bits 0–6 | All Notes Off flag (P48) | `AMPDEST` (:375, "0-125") | continuous / 0–125 |
+| P14 | Left wheel primary destination | `ILWHLPD` +6, bits 0–6 | mode-send enable (P5/P6) | `ALWPDST` (:376, "0-125") | continuous / 0–125 |
+| P16 | Right wheel primary destination | `IRWHLPD` +7, bits 0–6 | mono/poly (P5) | `ARWPDST` (:377, "0-125") | continuous / 0–125 |
+| P43 | Left wheel secondary destination | `ILWHLSD` +8, bits 0–6 | omni on (P6) | `ALWSDST` (:378, "0-125") | continuous / 0–125 |
+| P44 | Right wheel secondary destination | `IRWHLSD` +9, bits 0–6 | upper region (P9) | `ARWSDST` (:379, "0-125") | continuous / 0–125 |
+| P17 | Slider A destination | `ISLDRA` +10, bits 0–6 | middle region (P8) | `ASLDRA` (:380, "0-125") | continuous / 0–125 |
+| P18 | Slider B destination | `ISLDRB` +11, bits 0–6 | lower region (P7) | `ASLDRB` (:381, "0-125") | continuous / 0–125 |
+| P19 | Control pedal 1 destination (gas A) | `IGASA` +12, bits 0–6 | unused | `AGASA` (:382, "0-125") | continuous / 0–125 |
+| P20 | Control pedal 2 destination (gas B) | `IGASB` +13, bits 0–6 | unused | `AGASB` (:383, "0-125") | continuous / 0–125 |
+| P22 | Button 1 destination | `IBDEST` +14, whole byte | n/a (whole byte) | `AB1DEST` (:384, "0-128") | discrete / 0–128 |
+| P26 | Button 2 destination | `IBDEST` +15, whole byte | n/a (whole byte) | `AB2DEST` (:385, "0-128") | discrete / 0–128 |
+| P30 | Button 3 destination | `IBDEST` +16, whole byte | n/a (whole byte) | `AB3DEST` (:386, "0-128") | discrete / 0–128 |
+| P34 | Button 4 destination | `IBDEST` +17, whole byte | n/a (whole byte) | `AB4DEST` (:387, "0-128") | discrete / 0–128 |
+| P37 | Right piano pedal destination | `IRPDEST` +29, whole byte | n/a (whole byte) | `ARPDEST` (:396, "0-128") | discrete / 0–128 |
+| P40 | Left piano pedal destination | `ILPDEST` +26, whole byte | n/a (whole byte) | `ALPDEST` (:397, "0-128") | discrete / 0–128 |
+
+Field labels (bit-7 meanings, "0-6=…" 7-bit fields): `MB_STORAGE.A:534–549`; the
+family split and editor ranges come from `VALCAT` (`MB_LDSTSUBS.A:51–90`) — category
+8 (P12, P14–P20) and category 10 (P22/P26/P30/P34, P37/P40) — with the same split
+the doc lists in §5.3. Tag `src`.
+
+#### 2.3.2 Storage path is verbatim (no transform)
+
+- **Editor get/store.** `VALG08`/`VALS08` (continuous, `MB_LDSTSUBS.A:307/541`) and
+  `VALG10`/`VALS10` (discrete, :315/550) return/store the working variable
+  **untransformed** — header: "UNITS OF VALUE TO BE STORED ARE DISPLAY (USER) UNITS".
+  No ±1 anywhere at the panel boundary. Tag `src`.
+- **Validators.** `VALV08` (:173) accepts 0–125 (category 8); `VALV10` (:177)
+  accepts 0–128 (category 10). Tag `src`.
+- **Save.** `MVFRAI` (`MB_XPCMSUBS.A:459`) copies the working vars `AFXDVEL`–`AGASB`
+  into record bytes `IFXDVEL`–`IGASB`, OR-ing in bit-7 flag bits — destination bits
+  0–6 pass through **as-is**; the four button destinations are copied "AS-IS (RANGE
+  0-128)"; pedal destinations likewise. Tag `src`.
+- **Recall.** `MVTOAI` (:291) is the exact inverse (strips bit 7, restores working
+  vars verbatim). Tag `src`.
+
+#### 2.3.3 Offset rules and conversion (both ways)
+
+The logical destination space, against the stored byte:
+
+- `0` = **off** — source disabled; every send path skips zero (`BEQ` in the
+  per-source scans `MB_PLAY.A:OC08–OC12`, `PPSEND`/`BUSEND`).
+- `1–121` = plain control change; sent CC number = **stored − 1** (`GCCDEST`:
+  `TXA; DEC A`, "CONVERT TO TRUE MIDI CONTROL NUMBER, 0-120"). E.g. volume (CC 7)
+  is stored 8 — the doc §5.3 "enter 8" rule.
+- `122–125` = Kurzweil channel messages, **no offset** (§2.3.4 table).
+- `126–128` = Kurzweil system-real-time one-shots, **no offset** — reachable on the
+  discrete family only (the editor caps continuous sources at 125).
+- Plain CC **121 is unreachable**: stored 122 is pitch bend, so no destination
+  sends CC 121 (GCCDEST/SWTSEND headers: "CAN'T SEND 121"). Tag `src`+`doc`.
+
+```text
+encode(logical):   # app model -> stored byte (family: continuous max 125, discrete max 128)
+    if logical == OFF:          return 0            # source disabled, nothing sent
+    if 122 <= logical <= 128:   return logical      # Kurzweil special, stored as-is
+    if 0 <= logical <= 120:     return logical + 1 # CC N is stored as destination N+1
+    if family == continuous:    invalid             # 126-128 not writable on continuous sources
+
+decode(stored):    # stored byte -> app model (family as above)
+    if stored == 0:             return OFF
+    if family == continuous:    assert stored <= 125   # editor cap; reject 126-127 found in dumps
+    if family == discrete:      assert stored <= 128
+    if 122 <= stored <= 128:    return stored         # Kurzweil special, as-is
+    if 1 <= stored <= 121:      return stored - 1   # sends CC stored-1
+```
+
+#### 2.3.4 Runtime send paths (what the stored value means on the wire)
+
+**Continuous sources** — `GCCDEST` (`MB_SENDSUBS.A:214`). Stored < 122 sends one CC
+message (status `$B0|ch`, data byte = source value >> 1, `LSR A`). Pots are native
+8-bit (0–255), so the shift yields the full 7-bit CC range. Destination **7 (data
+entry)** additionally sends a second byte carrying the value's LSB — the doc §5.3
+"8-bit quirk": slaves see a change only after ≥2 increments. Tag `src`+`doc`.
+
+**Switch sources** — `SWTSEND` (:389). Stored ≥ 126 → system-real-time one-shot
+(§5.3/§5.4); stored ≤ 125 → value doubled first (`ASL A`) then `GCCDEST`, so a
+0–127 on/off value round-trips unchanged. Pedals scan active instruments in
+`PPSEND` (:310), buttons in `BUSEND` (:340); both skip stored 0. Tag `src`.
+
+**Special values (no offset):**
+
+| Stored | Function | Message sent (per `GCCDEST`/`SWTSEND` header comments) |
+| --- | --- | --- |
+| 122 | Pitch bend (bipolar) | `$E0` + MSB/LSB remapped: raw 0 → $00:$00, 128 → center $40:$00, 255 → $7F:$80 |
+| 123 | Channel pressure | `$D0` + raw value byte |
+| 124 | Pitch bend up (unipolar) | `$E0` remapped: raw 0 → $40:$00, 128 → $60:$00 |
+| 125 | Pitch bend down (unipolar) | `$E0` remapped: raw 0 → $40:$00, 128 → $20:$00 |
+| 126–128 | Sequencer Start / Continue / Stop — **switch destinations only** | system-real-time `$FA`/`$FB`/`$FC`, sent **only if value ≥ $40** ("on"); nothing when the value is "off" |
+
+Tag `src`.
+
+#### 2.3.5 Round-trip rows (one table per distinct rule)
+
+Two rules exist: **Rule A** — continuous family, editor range 0–125 (P12, P14–P20,
+P43/P44); **Rule B** — discrete family, editor range 0–128 (P22/P26/P30/P34,
+P37/P40). Both share the same conversion (stored = panel verbatim; logical ±1 below
+122); they differ only in which special values are reachable.
+
+##### Rule A — continuous destinations (stored 0–125)
+
+| Panel | Stored (dec) | Logical / what is sent | Segment / note |
+| --- | --- | --- | --- |
+| 0 (no response — factory for sliders/gas) | 0 | off; nothing sent | min: verbatim, no offset |
+| 8 (volume) | 8 | CC 7; sent value = pot position >> 1 | interior: logical CC N ↔ stored N+1 |
+| 123 (channel pressure) | 123 | channel pressure, no offset | special: Kurzweil as-is |
+| 125 (editor maximum) | 125 | pitch bend down, no offset | max: special value is the editor maximum |
+
+##### Rule B — discrete destinations (stored 0–128)
+
+| Panel | Stored (dec) | Logical / what is sent | Segment / note |
+| --- | --- | --- | --- |
+| 0 (no response — factory for buttons 2–4) | 0 | off; nothing sent | min: verbatim, no offset |
+| 65 (sustain pedal) | 65 | CC 64; on/off value (0–127) round-trips unchanged | interior: logical CC N ↔ stored N+1 |
+| 128 (sequencer Stop) | 128 | `$FC` one-shot if value ≥ $40; nothing otherwise | max: special, as-is (reachable on this family only) |
+
+#### 2.3.6 Factory cross-checks (factory instrument #1, `FAINSTR`, `MB_SETUPS.A:202`)
+
+| Param | Stored (factory, with source comment) | Sent / logical | Doc §4.2 default |
+| --- | --- | --- | --- |
+| P12 mono pressure | 123 (`$00+123`, "MONO PRESSURE TO CHANNEL PRESSURE") | channel pressure (no offset) | 123 ✓ |
+| P14 left wheel | 122 (`$80+122`, "LEFT WHEEL TO PITCH BEND") | pitch bend (no offset) | 122 ✓ |
+| P16 right wheel | 2 (`$80+2`, "RIGHT WHEEL TO MIDI 1 (MODULATION)") | CC 1 modulation (= stored − 1) | 2 ✓ |
+| P43 left wheel secondary | 0 (`$00+0`) | off | 0 ✓ |
+| P44 right wheel secondary | 3 (`$80+3`, "RIGHT WHEEL SECONDARY=BREATH") | CC 2 breath (= stored − 1) | 3 ✓ |
+| P17/P18 sliders, P19/P20 gas pedals | 0 (`$80+0` / `0`) | off | 0 ✓ |
+| P22 Button 1 | 8 ("BUTTON 1=VOLUME") | CC 7 volume (= stored − 1) | 8 ✓ |
+| P26/P30/P34 Buttons 2–4 | 0 | off | 0 ✓ |
+| P37 right pedal | 65 ("RIGHT PEDAL TO MIDI 64 (SUSTAIN)") | CC 64 sustain (= stored − 1) | 65 ✓ |
+| P40 left pedal | 67 ("LEFT PEDAL TO MIDI 66 (SOSTENUDO)") | CC 66 sostenuto (= stored − 1) | 67 ✓ (doc's correction of the manual's 68) |
+
+Every nonzero factory destination satisfies *sent CC = stored − 1*; the two
+Kurzweil defaults (122, 123) confirm the no-offset special range. Tag `src`+`doc`.
+
+**Discrepancy notes (feeds the §5 audit, step 13).**
+
+- **Doc §4.2 P14 overstates the continuous range.** It lists "0, 1–125 (offset) +
+  Kurzweil-proprietary 122–128", but the editor validator for continuous destinations
+  is `VALV08` (accepts 0–125, `MB_LDSTSUBS.A:173`): values 126–128 (sequencer
+  one-shots) are unreachable on wheels/sliders/gas/mono-pressure. Only the discrete
+  family (buttons, pedals) can store 126–128; for continuous sources the reachable
+  Kurzweil specials are 122–125. Tag `src`.
+- **Doc §5.3 "MIDI Specification destinations (0–121)" vs CC 121.** Plain control
+  changes reachable are CC 0–120 only: `GCCDEST` decrements to "TRUE MIDI CONTROL
+  NUMBER, 0-120" and the SWTSEND header marks destinations 97–121 "UNDEFINED …
+  (CAN'T SEND 121)" — stored 122 is pitch bend, so CC 121 has no destination.
+  Tag `src`.
+- **Doc §5.3 "may need +1" is never optional in v3.** Every stored value < 122
+  sends `stored − 1` (`GCCDEST`: `DEC A`); no path exists that sends CC = stored
+  for a plain destination. The +1 applies to all of destinations 1–121. Tag `src`.
+- **Record field labels allow up to 127.** Continuous destination fields are labeled
+  "0-6=" (7-bit, `MB_STORAGE.A:534–542`) while the editor writes 0–125 and the VRAM
+  comments say "0-125": a corrupted or hand-edited SysEx dump could hold 126–127 in
+  a continuous field (or any byte in a pedal/button field). The app should validate
+  on read against the per-family editor range (≤125 continuous / ≤128 discrete)
+  and reject the rest. Tag `src`.
+- **Doc §4.2 P37/P40 "same as P14" conflates the two editor ranges.** Pedals use
+  category 10 (`VALV10`, 0–128 incl. sequencer one-shots); wheels use category 8
+  (`VALV08`, 0–125). The pedal range matches P14's *documented* text (which lists
+  122–128) but not P14's *editor* range. Tag `src`.
