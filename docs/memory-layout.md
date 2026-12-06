@@ -1230,3 +1230,44 @@ content; the differences from §2.4.21 are all transport-level.
 Conversion both ways: identity in memory space — the ex-OR mask and per-record
 checksums are transport protection, not value encoding; every §2.1–§2.4 encoding
 passes through unchanged. WebMIDIBoard does not implement the cassette path (doc §6).
+
+#### 2.4.26 Consolidated encoding table — Setup P1–P30
+
+One row per parameter position, using doc §4.1's 30-position numbering (P# is the
+panel/parameter number; record fields per §1.5). Encoding classes: `raw` = panel
+value equals the stored field; `offset` = a constant shift at some boundary;
+`scaled` = non-linear (piecewise) mapping; `other` = a bit/packing encoding that is
+neither. Every class was confirmed against the Sweep log (§2.4.1) — not assumed;
+details, tags and firmware refs (commit `2989d47`) live in the cited section.
+
+Counting note: doc §4.1's title says "25 of 30 exist", but its table enumerates
+**18** stored parameters (P1/P2, P10–P14, P20–P30) — exactly the number of fields
+the record's ten parameter bytes hold (§1.5). The enumeration is authoritative; the
+remaining twelve positions have no record field (`src`+`doc`).
+
+| Parameter | Encoding (raw / offset / scaled / other) | Defined in |
+| --- | --- | --- |
+| P1 left split point | **offset** ±21 (stored = panel − 21, scan-sequence key number; applied at the panel boundary only — verbatim between record ⇄ VRAM) | §2.4.2 |
+| P2 right split point | **offset** ±21 (same rule as P1) | §2.4.2 |
+| P3–P9 (7 positions) | *not stored* — no record field at these positions | — |
+| P10 attack velocity slider setting | **raw** (4-bit nibble, 0–10; validator caps the nibble at 10) | §2.4.3 |
+| P11 release velocity slider setting | **raw** (nibble, 0–10) | §2.4.3 |
+| P12 touch slider setting | **raw** (nibble, 0–10) | §2.4.3 |
+| P13 pressure-sensitivity slider setting | **raw** (nibble, 0–10) | §2.4.3 |
+| P14 retrigger threshold slider setting | **raw** (nibble, 0–10) | §2.4.3 |
+| P15–P19 (5 positions) | *not stored* — as above | — |
+| P20 arpeggiator region selection | **raw** (3-bit, 0–7) | §2.2.1 |
+| P21 latch control source | **offset** −1 (stored 0–3 = panel 1–4) | §2.2.2 |
+| P22 latch mode | **raw** (3-bit; the editor writes 0–4 only) | §2.2.3 |
+| P23 play order | **raw** (3-bit, 0–7) | §2.4.4 |
+| P24 glissando on/off | **other** (1-bit flag in `SNSAGAS` bit 7; panel = the flag, 0/1) | §2.4.4 |
+| P25 note shift (per cycle) | **other** — packed signed: sign in `SNSSRTG` bit 7, magnitude nibble in `SNSAGAS` bits 0–3; the *value* is raw two's complement (−12…+12) | §2.4.5 |
+| P26 tempo source / rate | **scaled** (piecewise byte scale: sources 1–14, fixed tempos on a stepped code 20–255; the only non-linear Setup parameter) | §2.1 |
+| P27 note duration | **raw** (5-bit, 0–19) | §2.4.6 |
+| P28 velocity source | **raw** (3-bit, 0–7) | §2.4.6 |
+| P29 note-shift limit | **raw** (7-bit, 1–88 — the firmware rejects 0; doc §4.1 says "0–88", src over `doc`) | §2.4.7 |
+| P30 limit option at shift limit | **offset** −1 (stored 0–6 = panel 1–7; the field is kept doubled in VRAM as an even vector index) | §2.2.4 |
+
+The ±21 offset on P1/P2 never cancels in a round trip — the record genuinely stores
+scan-sequence key numbers. This is the only non-cancelling ±21 in Setup; contrast
+the Instrument's active-block key bias, which *does* cancel (§2.4.8/§2.4.10).
