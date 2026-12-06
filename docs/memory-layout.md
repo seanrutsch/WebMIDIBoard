@@ -717,9 +717,9 @@ examined (§2.4.1 is updated in place; see §2.4.2 for the resulting transforms)
 | 9 | `VALG00–26` / `VALGET` — `MB_LDSTSUBS.A:147–268` | Instrument (read, panel units) | done — header: "UNITS OF FETCHED VALUE ARE DISPLAY (USER) UNITS, NOT STORED UNITS"; non-identity getters: P1 = channel byte + 1 (mute flag bit stripped); P3 = `SB #21` (cancels MVTOAI key bias → display equals record); P5/P6 three-state decode (enable bit clear → 0, else direction set → 2 / clear → 1); P45 = `AVMAP/2 + 1` (LSR; INC); P46 = `APMAP + 1`; everything else as-is (count, program, vel option / wheel modes, all destinations incl. secondaries, button/pedal 7-bit values, fixed velocity) |
 | 10 | `VALS00–26` / `VALSTO` — `MB_LDSTSUBS.A:305–664` | Instrument (write, panel units) | done — exact inverses of row 9: P1 −1 (mute bit preserved from old value), P3 +21, P45 `DEC; ASL` (×2 into AVMAP), P46 `DEC`; three-state store sets enable bit + direction per param; button/pedal/dest/values plain stores. Also found: pedal **on/off** values write to `ARPON`/`ARPOFF` (pedal **destinations** live in `ARPDEST`) — the SVAL-section label is ambiguous, but the pedal *destination* getters/stores (row 9/10 dest paths) confirm `ARPDEST` holds destinations |
 | — | **Batch 5 — Addressing and master** | — | — |
-| 11 | `SETIADR`/`SETLADR` (+`INSCLSS`) — `MB_MISCSUBS.A:110–165` | Instrument + list (index → address, A-bank re-map) | todo |
-| 12 | `CALCSUA` — `MB_MISCSUBS.A:413–430` | Setup (index → address) | todo |
-| 13 | `MASTRS` save + `MSTRVAL` — `MB_EDIT.A:1528–1680` | Master (write + validate) | todo |
+| 11 | `SETIADR`/`SETLADR` (+`INSCLSS`) — `MB_MISCSUBS.A:110–152` | Instrument + list (index → address, A-bank re-map) | done — pure index→address math, no value encoding: `SETIADR` 0 → scratch `INSTR0`; main (1–89) = −1×32 + `INSTRS`; group B (129–217) re-mapped contiguous first (`SB #(129−90)`); `SETLADR` 90–99 (bit-7 = auxiliary) → −90, group B `SB #118`, ×(NMLBYTS+2) = **30** + `MLISTS` — stride 30 = 28 message bytes (`NMLBYTS`, `MIDIBORD.A:270`) + 2 header bytes (`MLCOUNT`/`MLCHAN`, `MB_STORAGE.A:513-516`), matching §1.6; `INSCLSS` is a class test only (Z/C flags, no data) |
+| 12 | `CALCSUA` — `MB_MISCSUBS.A:413–430` | Setup (index → address) | done — `DEC A` (setup number −1, 0-origin) × 18 + `SETUPS`; pure addressing exactly matching the §1.6 formula, no value encoding |
+| 13 | `MASTRS` save + `MSTRVAL` — `MB_EDIT.A:1528–1680` | Master (write + validate) | done — both master params are **raw/identity**: power-up recall `MOV MRSCHAN,RSCCHAN` / `MOV MSYSXID,SYSEXID` as-is (`MB_INIT.A:101-102`), save is the inverse plain `MOV`; only non-identity behavior is write-path editor normalization of P1: keypad entry 17–99 is **clamped to 99** (`MSTRVAL` `LDA #99`) and decrement-stepping from 98 jumps to 16 (`MASTRVD`) — legal stored values are 0–16 or 99, P2 is raw 0–127 (`BPL`). No storage transform; defaults 0/0 (doc §4.3) |
 | — | **Batch 6 — Edit-flow record I/O** (`MB_EDIT.A`) | — | — |
 | 14 | `INEOSV0–3` instrument save — `MB_EDIT.A:368–412` | Instrument (write, 32-byte copy of INSTR0) | todo |
 | 15 | `SUEOAD`/`SUEODL*` setup item add/delete — `MB_EDIT.A:530–720` | Setup item refs (write, direct byte edit) | todo |
@@ -1039,3 +1039,47 @@ A-N-O are raw identity / single-bit as above.
 | P45 = 1 (linear — factory default) / P46 = 1 | 0 ($00: both pedal bits clear) | min: stored = panel − 1 |
 | P45 = 3 (Kurzweil-150 curve) / P46 = 2 | 2 / 1 | interior: stored = panel − 1 |
 | P45 = 4 (DX7-style — editor max) / P46 = 2 | 3 ($03: both pedal bits set) / 1 | max: stored = panel − 1 |
+
+#### 2.4.16 Addressing — index → record address (no value encoding)
+
+The three addressing routines compute base addresses from 1-origin panel indices;
+they touch no parameter values, so there is nothing to round-trip (worked address
+examples are §1.6; record strides are §1.2/§1.5).
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| `SETIADR` | instrument 0 → scratch `INSTR0`; main 1–89 → `(n−1)×32 + INSTRS`; group B 129–217 re-mapped `SB #(129−90)` first so the aux group is contiguous after main | `src` | `MB_MISCSUBS.A:110-125`; §1.6 |
+| `SETLADR` | list 90–99 → `(m−90)×(NMLBYTS+2) + MLISTS`; bit-7 (auxiliary, 218–227) re-mapped `SB #90` then `SB #118` for contiguity; stride = 30 = 28 message bytes + `MLCOUNT`/`MLCHAN` header | `src`+`doc` | `MB_MISCSUBS.A:127-140`; `MIDIBORD.A:270` (NMLBYTS = 28); `MB_STORAGE.A:513-516`; doc §4.4 (30 params) |
+| `CALCSUA` | setup 1–99 → `(n−1)×(SETUPE−SETUPS = 18) + SETUPS` — identical to the §1.6 formula | `src`+`doc` | `MB_MISCSUBS.A:413-421`; §1.6 |
+| `INSCLSS` | class test only (zero / instrument / list via C and Z flags) — no data movement, no encoding | `src` | `MB_MISCSUBS.A:146-157` |
+
+Conversion both ways: none — these routines map indices to addresses; every value
+equation is identity.
+
+#### 2.4.17 Master parameters MP1/MP2 (`MRSCHAN`/`MSYSXID`)
+
+Both master parameters are **raw** at the storage level: one byte each at fixed
+offsets, copied as-is to working storage on power-up and back again on save. The
+only non-identity behavior is an editor *write-path normalization* of MP1 (a value
+of 99 is the only way to represent "all channels", so entries above 16 collapse
+onto it) — the stored byte is always exactly a legal display value.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Field location | MP1 = `MRSCHAN` @ $201E, MP2 = `MSYSXID` @ $201F (fixed offsets; §1.6); working copies `RSCCHAN`/`SYSEXID` | `src`+`doc` | `MB_STORAGE.A:292-293, 479-480`; doc §4.3 |
+| Recall | `MOV MRSCHAN,RSCCHAN` / `MOV MSYSXID,SYSEXID` at power-up — identity | `src` | `MB_INIT.A:101-102` |
+| Save / write | inverse plain `MOV`; edit writes the validated value as-is (`MASTRV`) — identity on legal values | `src`+`doc` | `MB_EDIT.A:1540-1547, 1638-1642` |
+| Write-path normalization (MP1) | `MSTRVAL`: entry < 17 accepted; **17–99 clamped to 99** (`LDA #99`, still "success"); ≥100 rejected. Decrement-stepping from 98 jumps straight to 16 (`MASTRVD`). Legal stored set: 0–16 or 99 | `src`+`doc` | `MB_EDIT.A:1573-1609`; doc §4.3 MP1 "keypad entry of a value > 16 becomes 99" |
+| Validation (MP2) | `MSTRVAL`: `ORA #0; BPL` → 0–127 | `src`+`doc` | `MB_EDIT.A:1580-1584`; doc §4.3 MP2 "0–127" |
+| Factory / defaults | doc §4.3: MP1 = 0 (disabled), MP2 = 0; factory ROM `MB_SETUPS.A` master bytes | `doc`+`src` | doc §4.3; `MB_SETUPS.A` |
+
+Conversion both ways: recall is identity (`display = stored`); the write path maps
+keypad entry *e* → `stored = e` for MP1 with the clamp `if 17 ≤ e ≤ 99: stored = 99`
+(normalization, reversible in the sense that every legal value displays as itself),
+and `stored = e` for MP2.
+
+| Panel | Stored (hex) | Segment / note |
+| --- | --- | --- |
+| 0 (disabled — factory default) | $00 | min: raw |
+| 16 (highest explicit channel mapping) | $10 | max of the plain range: raw |
+| 99 (all channels — clamp target) | $63 | special: only reachable via the write-path clamp (direct keypad entry of 17–98 is rewritten to this) |
