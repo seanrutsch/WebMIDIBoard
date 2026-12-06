@@ -725,9 +725,9 @@ examined (§2.4.1 is updated in place; see §2.4.2 for the resulting transforms)
 | 15 | `SUEOAD`/`SUEODL*` setup item add/delete — `MB_EDIT.A:530–720` | Setup item refs (write, direct byte edit) | done — **raw identity**: the 8 item bytes store panel numbers verbatim (main 1–89, auxiliary bit-7 = 129–217, 0 = null slot). Add: scan for duplicate (err 42), write number as-is into first zero slot (full → err 43); delete: `STA #0` the found slot (err 45 if it would leave zero instruments, err 44 if not present); save-under-name: raw 17-byte copy loop. No value transform |
 | 16 | `MLEDIT`/`MLEEDT*` + `VALLVAL` list edit/save — `MB_EDIT.A:1013–1290` | List (read into MLIST0, write back, direct) | done — **raw identity** in both directions: entry copies all 30 bytes NVRAM → `MLIST0` as-is, save (`MLEEDT6`) is the inverse copy + checksum; edited values stored verbatim (P3–P30 entered in hex, any of 256 values valid). Only non-identity: write-path clamp on P2 channel modifier — `VALLVAL` rewrites 17–98 → **99** (= arpeggiator note-list marker, doc §4.5), P1 is 0–28, decrement-stepping from 99 jumps to 16. Same clamp shape as master MP1 (§2.4.17) |
 | — | **Batch 7 — Bulk and restore** | — | — |
-| 17 | `MIDUMP` — `MB_IOSUBS.A:94–155` | Whole region (read, SysEx out) | todo |
-| 18 | `MILOAD` (+`MLOAD3`) — `MB_IOSUBS.A:156–246` | Whole region (write, SysEx in; v3.x raw) | todo |
-| 19 | `RESTOR`/`RESTOR1–C` factory restore — `MB_DIAGS.A:1060–1185` | All records (write, ROM copy) | todo |
+| 17 | `MIDUMP` — `MB_IOSUBS.A:94–155` | Whole region (read, SysEx out) | done — **raw identity in memory space**: streams every byte of NVRAM verbatim (`LDA (U3); SENDNBB; INC U3` from `NVRAM` to `ENVRAM`) under the dump header, EOX at end; each byte serialized as two nibble groups on the wire (`SENDNBB`) — transport framing only, values unchanged (wire layout is step 08's domain) |
+| 18 | `MILOAD` (+`MLOAD3`) — `MB_IOSUBS.A:156–246` | Whole region (write, SysEx in; v3.x raw) | done — **raw identity** for 3.x files: the recognized dump's data bytes are assembled back into NVRAM byte-for-byte (`MIMERGE`, MLSTATE state machine), then checksum-verified. Legacy: a 2.x file (ends at NVRAM+4096) triggers `NVRCVRT`, an in-place v2→v3 record-format migration (step 08's domain) — the only non-identity path, and v3 firmware loads of v2 files |
+| 19 | `RESTOR`/`RESTOR1–C` factory restore — `MB_DIAGS.A:1060–1185` | All records (write, ROM copy) | done — **raw identity**: sequential byte copies from the factory ROM patterns to NVRAM — banks (`SBANK→BANKS`), master 2 bytes (`SMASTER→MASTERS`), setups `FASETUP/FLSETUP→SETUPS` (18 B each), instruments `FAINSTR/FLINSTR→INSTRS` (32 B each, both groups), lists `FLISTS/FLLIST→MLISTS` (30 B each) + "KMSI" marker, then checksum. No value transforms anywhere; FILL patterns supply the defaults |
 | — | **Batch 8 — Remaining stores** | — | — |
 | 20 | `AIMSAV*` immediate-access save — `MB_IMMEDACC.A:305–420` | Setup (via MVTOSU) + list (note-list capture) | todo |
 | 21 | `ARCAPTR` arp note-list capture — `MB_ARPPEG.A:1678–~1740` | List (write, note-list variant §1.5) | todo |
@@ -1140,3 +1140,36 @@ master MP1 in §2.4.17).
 | 0 (no effect — factory default) | $00 | min: raw |
 | 16 (highest explicit channel offset) | $10 | max of the plain range: raw |
 | 99 (arpeggiator note-list marker) | $63 | special: only reachable via the write-path clamp |
+
+#### 2.4.21 Bulk dump / load (`MIDUMP` / `MILOAD`)
+
+The bulk-dump message carries the **entire 8 KiB non-vol RAM region byte-for-byte**:
+nothing is re-encoded, nothing is skipped. Both directions are identity in memory
+space; the only non-identity behavior is the legacy v2.x→v3.x in-place migration,
+which belongs to step 08 (dump versions).
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Dump (`MIDUMP`) | streams `NVRAM..ENVRAM` verbatim, one byte at a time as two wire nibble groups (`SENDNBB`); header `HDRDUMP`; EOX at the end. Firmware comment: ~12 s, about 43% of maximum MIDI speed | `src`+`doc` | doc §1.1 (8 KiB region); step 08 for the wire framing |
+| Load recognition (`MILOAD`) | waits with `MLSTATE=1`; the reload SysEx is recognized by `MIMERGE` comparing its data bytes against the unique dump header, then assembled into NVRAM; a complete 3.x file ends with U0 = `NVRAM+8192` | `src`+`doc` | step 08 for the message layout; doc §1.1 |
+| Load verification | full file: `NVRCKSC` verifies the stored checksum; failure → "CH SM BAD" + factory restore. Short file (2.x, ends at NVRAM+4096) → `NVRCVRT` migration, then done | `src`+`doc` | checksum layout is step 07's domain |
+| Wire serialization | `SENDNBB` splits each memory byte into two MIDI data bytes (4-bit groups) — a transport convention; the value set is unchanged, so every §2.1–§2.4 encoding passes through untouched | `src` | step 08 |
+
+Conversion both ways: identity for every byte of the region (v3.x ↔ v3.x). The
+legacy v2→v3 path re-lays out records in place (step 08 documents it); it is the
+only non-identity path and exists solely for backward compatibility.
+
+#### 2.4.22 Factory restore (`RESTOR`/`RESTOR1–C`)
+
+Factory restore is a set of straight byte-copy loops from the ROM factory patterns
+to NVRAM, in this order; no value transform exists anywhere in the flow.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Pre-flight | user confirm ("rE St or E?"), write-protect check, NVRAM read/write test (error 7 on failure) | `src`+`doc` | doc §6 persistence / factory-restore flow |
+| Copy sequence | banks `SBANK→BANKS` (3×10 B); master params `SMASTER→MASTERS` (2 B); setups from `FASETUP`, past the specific ones from `FLSETUP` (18 B each); instruments from `FAINSTR`, then `FLINSTR` (32 B each, both groups); lists from `FLISTS`, then `FLLIST` (30 B each); "KMSI" marker 4 B; finally `NVRCKSG` | `src`+`doc` | doc §1.2/§1.3 (sizes/groups); step 02; `MB_SETUPS.A` factory data |
+| FILL patterns | after the specifically-defined records, `FLSETUP`/`FLINSTR`/`FLLIST` supply default records for the rest — same fill patterns as power-up init, so restore ≡ fresh factory state | `src`+`doc` | step 11 (factory fixtures); `MB_SETUPS.A` |
+
+Conversion both ways: identity on every byte (ROM pattern → NVRAM); afterwards the
+checksum is regenerated so the restored image verifies. There is no inverse path —
+restore only reads ROM.
