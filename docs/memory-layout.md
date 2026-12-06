@@ -31,7 +31,7 @@ SysEx framing are owned by plan steps 03–10 (§2, §3 and §4 below).
 | Legacy v2.x SysEx load path | 4096 bytes from `NVRAM`, converted in-firmware to v3.x | `src` | `MB_IOSUBS.A:MLOAD3:188` (refused by the app, step 01 decisions) |
 | Legacy cassette dump/reload | 8190 bytes from `NVRAM` (63 records × 130, up to `$3FFD`) | `src` | comment in `MB_STORAGE.A`; `MIDIBORD.A:CRECSIZ` (reference only) |
 | Factory marker `"KMSI"` (`KMSIID`) | written by factory restore (diag #9) | `src` | `MB_STORAGE.A:KMSIID`; `MB_DIAGS.A:RESTORC` (offset in §1.2) |
-| Checksum (`NVRCSUM`) | circular carry sum of all region bytes before it; algorithm is step 04 | `src` | `MB_STORAGE.A:NVRCSUM`; `MB_MISCSUBS.A:NVRCKSG` (offset in §1.2) |
+| Checksum (`NVRCSUM`) | circular carry sum of all region bytes before it; algorithm in §3.1 (step 07) | `src` | `MB_STORAGE.A:NVRCSUM`; `MB_MISCSUBS.A:NVRCKSG` (offset in §1.2) |
 | Unused tail (no firmware owner) | 76 bytes after the checksum; transmitted by SysEx, not covered by the checksum (`NVRCKG0` stops at `NVRCSUM`) | `src` | §1.2 arithmetic; `MB_MISCSUBS.A:NVRCKG0` |
 
 The firmware's `ENVRAM = $3FFD` is an exclusive end used by the assembler guard and the
@@ -1409,3 +1409,51 @@ identity (panel = stored, both directions); they need no table.
 id appears exactly once in the consolidated tables (§2.4.26: Setup P1–P30; §2.4.27:
 Instrument P1–P48; §2.4.28: Master + list fields), and every non-identity class above
 has a round-trip table. Encoding sweep complete.
+
+## 3. Dump checksum (`NVRCSUM`) — step 07
+
+One 16-bit checksum, stored *inside* the region it protects, guards all
+battery-backed setup memory. It covers every used byte (§1.2: 8114 bytes,
+`$2000`..`$3FB1`) and sits at region offset 8114 (`NVRCSUM`,
+`$3FB2`–`$3FB3`). The firmware chose a rotate-then-add checksum over a CRC on
+purpose:
+
+> "FOR SPEED A CHECKSUM RATHER THAN A CRC IS USED. FOR RELIABLE DETECTION OF
+> TRANSPOSITION ERRORS AND TO MAKE $00 SIGNIFICANT, THE CHECKSUM REGISTER IS
+> ROTATED ONE BIT BEFORE EACH BYTE IS ADDED TO IT. THE CHECKSUM REGISTER IS
+> 16 BITS WIDE." — `MB_MATHSUBS.A:753-758`
+
+The same three routines double as the program-EPROM verifier (power-up error 1,
+`EPCKSMV`, `MB_DIAGS.A:197-218`) and the legacy cassette path
+(`MB_CASSETTE.A:408`); only `NVRCKG0`'s loop range defines what "the checksum"
+covers in NVRAM. All firmware refs are against commit `2989d47`.
+
+| Part | What it does | Firmware ref |
+| --- | --- | --- |
+| `CHKSUM` | 16-bit accumulator, scratch RAM (low byte at label `CHKSUM`) | `MB_STORAGE.A:79` |
+| `INICKSM` | zero the register (initial value `$0000`) | `MB_MATHSUBS.A:761-768` |
+| `ADDCKSM` | rotate register left one bit, then add the input byte (mod `$010000`) | `MB_MATHSUBS.A:771-800` |
+| `NVRCKG0` | range loop: every byte from `NVRAM` up to (not including) `NVRCSUM`, in address order | `MB_MISCSUBS.A:518-532` |
+| `NVRCKSG` | generate via `NVRCKG0`, then store at `NVRCSUM` (low byte first, via `MOVW`) | `MB_MISCSUBS.A:506-517` |
+| `NVRCKSC` | generate via `NVRCKG0`, then 16-bit compare against stored `NVRCSUM`; carry set = match | `MB_MISCSUBS.A:535-549` |
+| `NVRCSUM` | the two stored bytes, region offset 8114 (`$3FB2`–`$3FB3`), immediately after `KMSIID` | `MB_STORAGE.A:562-564` |
+
+### 3.1 Algorithm, coverage, and position in the dump
+
+Facts table (width, initial value, per-byte step, bytes covered, nibble packing,
+position in the dump) and pseudo-code.
+
+### 3.2 Verification and failure behavior
+
+Where the device checks the checksum (power-up self-test, bulk SysEx load), what a
+mismatch displays, and the single recovery path.
+
+### 3.3 Regeneration on write
+
+Which firmware paths recompute the stored checksum after a covered byte changes,
+and the Write-Memory SysEx recompute flag.
+
+### 3.4 Worked examples
+
+Two inputs — a tiny hand-sized one and the full factory Setup #1 record — run
+through `INICKSM`/`ADDCKSM`, with every intermediate register value.
