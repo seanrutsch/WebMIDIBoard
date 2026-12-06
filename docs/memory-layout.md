@@ -702,8 +702,8 @@ examined (§2.4.1 is updated in place; see §2.4.2 for the resulting transforms)
 | # | routine / file:lines | records touched | status |
 | --- | --- | --- | --- |
 | — | **Batch 1 — Setup record core** (`MB_XPCMSUBS.A`) | — | — |
-| 1 | `MVTOSU` — `MB_XPCMSUBS.A:35–135` | Setup (write: compress VRAM → record) | todo |
-| 2 | `MVFRSU` + `LDSETU1–7` — `MB_XPCMSUBS.A:136–289` | Setup (read: expand record → VRAM, retransmit) | todo |
+| 1 | `MVTOSU` — `MB_XPCMSUBS.A:35–135` | Setup (write: compress VRAM → record) | done — nibble/packing only, no value transform: `SLOSPLT`/`SHISPLT` ← splits verbatim; `SATKREL` = attack hi / release lo nibble (4-bit each); `STOUPRS` = touch hi / pressure lo; `SNSSRTG` = shift sign bit 7 \| retrigger nibble \| shift option field bits 4–6 (VRAM keeps option doubled); `SNSAGAS` = gliss flag bit 7 \| play-order bits 4–6 (3-bit) \| shift *magnitude* bits 0–3 (`ABS` of signed `ARSHIFT`); `SREGLCM`/`SATEMPO` as §2.1–§2.2; `SDURVEL` = velocity source bits 5–7 \| note duration bits 0–4; `SSHFLMT` verbatim |
+| 2 | `MVFRSU` + `LDSETU1–7` — `MB_XPCMSUBS.A:136–289` | Setup (read: expand record → VRAM, retransmit) | done — exact inverse of row 1 (splits verbatim; nibbles unpacked to `ATTWRK`/`RELWRK`/`TCHWRK`/`PRSWRK` via `MVTOWRK`, a plain store, `MB_TOUCHC.A:28`; shift reassembled as two's complement from magnitude + sign bit; region bit 2 sets arp on/off — runtime, not encoding). No transform beyond row 1's packing |
 | — | **Batch 2 — Instrument record core** (`MB_XPCMSUBS.A`) | — | — |
 | 3 | `MVTOAI` — `MB_XPCMSUBS.A:291–458` | Instrument (read: record → active control block) | todo |
 | 4 | `MVFRAI` — `MB_XPCMSUBS.A:459–628` | Instrument (write: active control block → record) | todo |
