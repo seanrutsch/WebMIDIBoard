@@ -1440,8 +1440,39 @@ covers in NVRAM. All firmware refs are against commit `2989d47`.
 
 ### 3.1 Algorithm, coverage, and position in the dump
 
-Facts table (width, initial value, per-byte step, bytes covered, nibble packing,
-position in the dump) and pseudo-code.
+All rows `src` except where noted.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Width | 16 bits (two storage bytes) | `src` | "THE CHECKSUM REGISTER IS 16 BITS WIDE", `MB_MATHSUBS.A:758`; register declaration, 2 bytes, `MB_STORAGE.A:79` |
+| Initial value | `$0000` (both bytes zeroed) | `src` | `INICKSM`, `MB_MATHSUBS.A:761-768` (`STZ CHKSUM` / `STZ CHKSUM+1`) |
+| Per-byte step | rotate the 16-bit register left one bit, then add the input byte; carry out of bit 15 is discarded (sum mod `$010000`) | `src` | `ADDCKSM`, `MB_MATHSUBS.A:782-793`: `ASL A` / `ROL A` / `ROL CHKSUM+1` = 16-bit rotate-left; `AD DIVTEMP` + `BCC / INC CHKSUM+1` = byte add with carry |
+| Bytes covered | all 8114 bytes from `NVRAM` (`$2000`) up to (not including) `NVRCSUM`, in ascending address order — every used byte of §1.2 (bin banks, master params, 99 setups, both MIDI-list groups, both instrument groups, `KMSIID`). The 76-byte unused tail after the checksum is **not** covered | `src`+`doc` | loop and bounds, `MB_MISCSUBS.A:518-532` (`LDA (U0),Y; JSR ADDCKSM`, done when the pointer reaches `NVRCSUM`); sizes §1.2; tail row §1.1 |
+| Nibble packing | computed over the *unpacked* memory bytes, before nibble packing. On the wire each byte becomes two MIDI data bytes, high nibble first (`SENDNBB`); the checksum's own 2 bytes ride along as ordinary data bytes — there is no separate framing for them | `src`+`doc` | `MB_SENDSUBS.A:404-416`; doc §6.4 ("A checksum is embedded in the data") |
+| Position in the dump | region bytes 8114 (low) / 8115 (high) at `$3FB2`/`$3FB3` → wire data bytes 16229–16232 (1-based within the 16384 data bytes, high nibble of each byte first) → absolute message bytes 16234–16237 of the 16390-byte stream. The uncovered tail follows (absolute bytes 16238–16389). Dump header: `F0 07 <MP2> 4D 07` (firmware placeholder `$FE` substituted with the current MP2 by `SENDHDR`) | `src`+`doc` | dump loop/bounds, `MB_IOSUBS.A:94-130`; header `HDRDUMP .BYTE $F0,$07,$FE,$4D,$07,$FF`, `MB_SENDSUBS.A:417-440`; byte numbering per doc §6.4 |
+
+Pseudo-code — a transcription of `NVRCKSG` = `INICKSM` + `NVRCKG0` + store:
+
+```text
+cs ← 0x0000                          ; INICKSM          (MB_MATHSUBS.A:761-768)
+for b in region[0 .. 8113]:          ; NVRCKG0 loop     (MB_MISCSUBS.A:518-532),
+    cs ← rotl16(cs)                  ;   addresses $2000 .. just before NVRCSUM
+    cs ← (cs + b) mod 2^16           ;   ADDCKSM per byte (MB_MATHSUBS.A:782-793)
+region[8114] ← cs & 0xFF             ; NVRCKSG: MOVW CHKSUM, NVRCSUM
+region[8115] ← cs >> 8               ;   low byte first (MB_MISCSUBS.A:514-516)
+```
+
+where `rotl16(x) = ((x << 1) | (x >> 15)) & 0xFFFF` — the old bit 15 wraps to
+bit 0 and the low byte's old MSB enters bit 8, so every register position
+(including bytes that read `$00`) affects the result. The `ADDCKSM` comment
+(`MB_MATHSUBS.A:771-780`) is explicit about detection strength: it will
+generally signal an error if two bytes are swapped, or a 1 is picked up in one
+byte and dropped in the same bit position of another.
+
+The checksum is a property of the *whole* region: there are no per-record or
+per-page checksums. An app verifying a received 8192-byte dump runs the same
+loop over bytes 0–8113 and compares the 16-bit result against bytes
+8114–8115 (low byte first).
 
 ### 3.2 Verification and failure behavior
 
