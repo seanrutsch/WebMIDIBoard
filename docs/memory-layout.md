@@ -721,9 +721,9 @@ examined (§2.4.1 is updated in place; see §2.4.2 for the resulting transforms)
 | 12 | `CALCSUA` — `MB_MISCSUBS.A:413–430` | Setup (index → address) | done — `DEC A` (setup number −1, 0-origin) × 18 + `SETUPS`; pure addressing exactly matching the §1.6 formula, no value encoding |
 | 13 | `MASTRS` save + `MSTRVAL` — `MB_EDIT.A:1528–1680` | Master (write + validate) | done — both master params are **raw/identity**: power-up recall `MOV MRSCHAN,RSCCHAN` / `MOV MSYSXID,SYSEXID` as-is (`MB_INIT.A:101-102`), save is the inverse plain `MOV`; only non-identity behavior is write-path editor normalization of P1: keypad entry 17–99 is **clamped to 99** (`MSTRVAL` `LDA #99`) and decrement-stepping from 98 jumps to 16 (`MASTRVD`) — legal stored values are 0–16 or 99, P2 is raw 0–127 (`BPL`). No storage transform; defaults 0/0 (doc §4.3) |
 | — | **Batch 6 — Edit-flow record I/O** (`MB_EDIT.A`) | — | — |
-| 14 | `INEOSV0–3` instrument save — `MB_EDIT.A:368–412` | Instrument (write, 32-byte copy of INSTR0) | todo |
-| 15 | `SUEOAD`/`SUEODL*` setup item add/delete — `MB_EDIT.A:530–720` | Setup item refs (write, direct byte edit) | todo |
-| 16 | `MLEDIT`/`MLEEDT*` + `VALLVAL` list edit/save — `MB_EDIT.A:1013–1290` | List (read into MLIST0, write back, direct) | todo |
+| 14 | `INEOSV0–3` instrument save — `MB_EDIT.A:368–412` | Instrument (write, 32-byte copy of INSTR0) | done — **raw identity**: save loop copies all 32 bytes of `INSTR0` verbatim (`LDA INSTR0,Y; STA (U0),Y`, `LDY #INSTRE-INSTRS-1`, `BPL` loop) to the NVRAM address from `SETIADR`, then checksum; no transform anywhere in the write path — the working buffer already holds panel units (rows 9–10) |
+| 15 | `SUEOAD`/`SUEODL*` setup item add/delete — `MB_EDIT.A:530–720` | Setup item refs (write, direct byte edit) | done — **raw identity**: the 8 item bytes store panel numbers verbatim (main 1–89, auxiliary bit-7 = 129–217, 0 = null slot). Add: scan for duplicate (err 42), write number as-is into first zero slot (full → err 43); delete: `STA #0` the found slot (err 45 if it would leave zero instruments, err 44 if not present); save-under-name: raw 17-byte copy loop. No value transform |
+| 16 | `MLEDIT`/`MLEEDT*` + `VALLVAL` list edit/save — `MB_EDIT.A:1013–1290` | List (read into MLIST0, write back, direct) | done — **raw identity** in both directions: entry copies all 30 bytes NVRAM → `MLIST0` as-is, save (`MLEEDT6`) is the inverse copy + checksum; edited values stored verbatim (P3–P30 entered in hex, any of 256 values valid). Only non-identity: write-path clamp on P2 channel modifier — `VALLVAL` rewrites 17–98 → **99** (= arpeggiator note-list marker, doc §4.5), P1 is 0–28, decrement-stepping from 99 jumps to 16. Same clamp shape as master MP1 (§2.4.17) |
 | — | **Batch 7 — Bulk and restore** | — | — |
 | 17 | `MIDUMP` — `MB_IOSUBS.A:94–155` | Whole region (read, SysEx out) | todo |
 | 18 | `MILOAD` (+`MLOAD3`) — `MB_IOSUBS.A:156–246` | Whole region (write, SysEx in; v3.x raw) | todo |
@@ -1083,3 +1083,60 @@ and `stored = e` for MP2.
 | 0 (disabled — factory default) | $00 | min: raw |
 | 16 (highest explicit channel mapping) | $10 | max of the plain range: raw |
 | 99 (all channels — clamp target) | $63 | special: only reachable via the write-path clamp (direct keypad entry of 17–98 is rewritten to this) |
+
+#### 2.4.18 Instrument save (`INEOSV0–3`)
+
+The save path is a byte-for-byte copy: the working instrument (`INSTR0`) already
+holds every field in its stored form (rows 9–10 wrote through the display-unit
+transforms on their way in), so the write to NVRAM applies none.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Save loop | 32-byte verbatim copy `INSTR0 → (U0),Y` (`LDY #INSTRE-INSTRS-1`, `DEY; BPL`) to the destination computed by `SETIADR`; then `NVRCKSG` regenerates the non-vol RAM checksum | `src` | `MB_EDIT.A:387-401`; §2.4.16 |
+| Transform content | none — identity on all 32 bytes, every time (save-in-place and save-under-number share the loop) | `src`+`doc` | doc §4.2 (all 48 fields at their record locations, rows 3–10) |
+
+Conversion both ways: identity on all 32 bytes (`stored = working`); the display-
+unit conversions of rows 9–10 already happened when values were edited.
+
+#### 2.4.19 Setup item add / delete / save-under-name (`SUEOAD`/`SUEODL*`/`SUEOSU`)
+
+Setup item slots (record +8..+15, §1.4/§1.5) hold **panel numbers verbatim**: main
+instruments 1–89, auxiliary with bit 7 set (129–217), and 0 as the null marker.
+Every operation below writes numbers as-is; nothing converts.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Item byte encoding | panel number verbatim; bit 7 = auxiliary group (display shows "A" prefix); 0 = empty slot | `src`+`doc` | doc §1.4, §4.6; `MB_EDIT.A:530-720` |
+| Add (`SUEOAD`) | scan slots 7→0 for a duplicate (error 42), find first zero slot, write the number verbatim; no null left (full) → error 43 | `src`+`doc` | doc §4.6 errors; `MB_EDIT.A:597-634` |
+| Delete (`SUEODL`) | scan slots 0→7 for the number, then `STA #0` that slot; guard: must leave ≥ 1 instrument else error 45, not-found → error 44 | `src`+`doc` | doc §4.6 errors; `MB_EDIT.A:551-592` |
+| Save-under-name (`SUEOSU`) | raw 17-byte copy of the setup record to the destination address (`LDY #16; BPL` loop) + checksum — note 17 bytes vs the 18-byte stride of §1.2/§1.6 (the last byte is out of the edit's reach, step-02 §1.7) | `src`+`doc` | doc §1.7; `MB_EDIT.A:693-708` |
+
+Conversion both ways: identity on every item byte. The only value change in these
+flows is delete → 0, which is the documented null marker (§1.4), not a transform.
+
+#### 2.4.20 List edit / save (`MLEDIT`/`MLEEDT*` + `VALLVAL`)
+
+List records move raw in both directions through the working buffer `MLIST0` (all
+30 bytes). Field values are stored verbatim; the single non-identity behavior is
+the write-path clamp on P2, which exists because 99 doubles as the arpeggiator
+note-list marker (doc §4.5).
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Edit buffer load/store | entry: 30-byte copy NVRAM → `MLIST0` (`SETLADR`, `LDY #NMLBYTS+2-1`); save: inverse copy + checksum (`MLEEDT6`) — identity both ways | `src`+`doc` | §2.4.16 (stride 30); doc §4.4 |
+| Value write | `MLEVLC`: the validated value is stored verbatim into `MLIST0` (`STA MLIST0,X`, X = param−1); P1/P2 entered decimal, **P3–P30 in hex** (display-only formatting) | `src`+`doc` | doc §4.4 "00H–FFH"; `MB_EDIT.A:1180-1256` |
+| Validation P1 | byte count 0–28 (`CMP #29`) — raw, matches doc | `src`+`doc` | doc §4.4 P1 "0–28"; `MB_EDIT.A:1239-1256` (`VALLVAL`) |
+| Validation P2 | channel modifier: < 17 accepted as-is; **17–98 clamped to 99** (`LDA #99`); ≥ 100 rejected; decrement-stepping from 99 jumps straight to 16 (`MASTRVD`-pattern in `MLEVLD`) | `src`+`doc` | doc §4.4 P2 ("entries 17–99 clamp to 99 — confirmed in firmware") |
+| The 99 marker | a P2 stored value of 99 flags the record as an arpeggiator note list — `MLCHAN` comment: "0-16; 99=ARPEGGIATOR NOTE LIST" | `src`+`doc` | `MB_STORAGE.A:514`; doc §4.5 |
+| Validation P3–P30 | all 256 values valid — raw message bytes, no transform, no range | `src`+`doc` | doc §4.4 P3–P30; `VALLVAL` (`BGE VALLVL1`) |
+
+Conversion both ways: recall and save are identity on all 30 bytes. The write path
+maps a P2 entry *e* → `stored = e` except the clamp `if 17 ≤ e ≤ 98: stored = 99`
+(the clamped value displays as 99, so the round trip is stable — same shape as
+master MP1 in §2.4.17).
+
+| Panel (P2 channel modifier) | Stored (hex) | Segment / note |
+| --- | --- | --- |
+| 0 (no effect — factory default) | $00 | min: raw |
+| 16 (highest explicit channel offset) | $10 | max of the plain range: raw |
+| 99 (arpeggiator note-list marker) | $63 | special: only reachable via the write-path clamp |
