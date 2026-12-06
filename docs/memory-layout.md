@@ -1370,3 +1370,42 @@ the engine re-biases them internally (−21) on restore with a range check — t
 three-level ±21 pattern as Setup P1/P2 (never cancels in storage) and the Instrument
 active block (cancels). Only the arp velocity nibble pairs P20–P27 are a packing
 encoding; everything else above is raw identity.
+
+#### 2.4.29 Round-trip index
+
+Every non-identity encoding in this document has a round-trip table (three rows: min /
+interior or default / max, each passing through *both* directions of the conversion)
+in its defining section. This is the complete index; firmware commit `2989d47`.
+
+| Section | Parameter ids (doc numbering) | What the round-trip table pins down |
+| --- | --- | --- |
+| §2.1 | P26 tempo source / rate (Setup) | **scaled** — the only non-linear Setup parameter; stepped bpm code, piecewise both ways |
+| §2.2.1 | P20 arpeggiator region (Setup) | raw identity; 3-bit field, region-mask semantics at bit 2 |
+| §2.2.2 | P21 latch control source (Setup) | **offset** −1: stored 0–3 ⇄ panel 1–4 |
+| §2.2.3 | P22 latch mode (Setup) | raw; 3-bit field but editor-restricted to 0–4 |
+| §2.2.4 | P30 limit option at shift limit (Setup) | **offset** −1, plus the VRAM ×2 doubling used as an even vector index |
+| §2.3.5 | P12, P14–P20, P22/P26/P30/P34, P37/P40 (Instrument) | rule A: continuous family — logical ±1 at *send* time only, editor caps at 125; rule B: switch/sequencer family verbatim. Storage is always the panel value |
+| §2.4.2 | P1/P2 split points (Setup) | **offset** ±21 — never cancels; the record stores scan-sequence key numbers |
+| §2.4.3 | P10–P14 slider settings (Setup) | raw identity; nibble packing only |
+| §2.4.4 | P23 play order, P24 glissando (Setup) | P23 raw; P24 bit-7 flag (`SNSAGAS`) |
+| §2.4.5 | P25 note shift (Setup) | packed signed: sign byte + magnitude nibble; the value itself is raw two's complement |
+| §2.4.6 | P27 note duration, P28 velocity source (Setup) | raw values bit-packed into `SDURVEL` |
+| §2.4.7 | P29 shift limit (Setup) | raw, min 1 — the editor rejects 0 |
+| §2.4.9 | P1 channel, P4 mono count (Instrument) | **offset** −1 nibbles in `IMCHAN` |
+| §2.4.10 | P2 program, P3 transpose (Instrument) | raw; transpose signed two's complement — the active-block ±21 key bias cancels in round trip |
+| §2.4.11 | P5 mono/poly, P6 omni (Instrument) | three-state ⇄ two bit-7 flags (send-enable + direction) |
+| §2.4.12 | P7–P9 regions, P11 poly pressure (Instrument) | single bit-7 flag ⇄ 0/1 |
+| §2.4.13 | P10 velocity opt, P13/P15 wheel modes (Instrument) | raw nibbles in `IVELWMD` |
+| §2.4.14 | P21–P36 buttons, P38–P42 pedal values (Instrument) | mode = bit 7 of off-value byte; on/off values raw 7-bit; destinations verbatim |
+| §2.4.15 | P45 vel map, P46 pressure map (Instrument) | **offset** −1; the two-bit field is split across the pedal value bytes |
+| §2.4.17 | MP1 receive PC mapping, MP2 SysEx ID (Master) | raw; MP1 write-path 99-clamp (entries 17–99 → 99) |
+| §2.4.20 | list P1 byte count, P3–P30 bytes; P2 channel modifier | raw (all 256 values valid for the bytes); P2 write-path 99-clamp — arp note-list marker |
+| §2.4.24 | arp list P3–P18 keys, P20–P27 velocity pairs | stored = captured MIDI key (engine re-biases −21 internally on restore); velocity nibble pairs packed even→high / odd→low |
+
+All other parameter ids — every `raw` class row of §2.4.26–§2.4.28 — round-trip by
+identity (panel = stored, both directions); they need no table.
+
+**Acceptance.** The Sweep log (§2.4.1) is complete: 22/22 rows `done`. Every parameter
+id appears exactly once in the consolidated tables (§2.4.26: Setup P1–P30; §2.4.27:
+Instrument P1–P48; §2.4.28: Master + list fields), and every non-identity class above
+has a round-trip table. Encoding sweep complete.
