@@ -729,9 +729,9 @@ examined (§2.4.1 is updated in place; see §2.4.2 for the resulting transforms)
 | 18 | `MILOAD` (+`MLOAD3`) — `MB_IOSUBS.A:156–246` | Whole region (write, SysEx in; v3.x raw) | done — **raw identity** for 3.x files: the recognized dump's data bytes are assembled back into NVRAM byte-for-byte (`MIMERGE`, MLSTATE state machine), then checksum-verified. Legacy: a 2.x file (ends at NVRAM+4096) triggers `NVRCVRT`, an in-place v2→v3 record-format migration (step 08's domain) — the only non-identity path, and v3 firmware loads of v2 files |
 | 19 | `RESTOR`/`RESTOR1–C` factory restore — `MB_DIAGS.A:1060–1185` | All records (write, ROM copy) | done — **raw identity**: sequential byte copies from the factory ROM patterns to NVRAM — banks (`SBANK→BANKS`), master 2 bytes (`SMASTER→MASTERS`), setups `FASETUP/FLSETUP→SETUPS` (18 B each), instruments `FAINSTR/FLINSTR→INSTRS` (32 B each, both groups), lists `FLISTS/FLLIST→MLISTS` (30 B each) + "KMSI" marker, then checksum. No value transforms anywhere; FILL patterns supply the defaults |
 | — | **Batch 8 — Remaining stores** | — | — |
-| 20 | `AIMSAV*` immediate-access save — `MB_IMMEDACC.A:305–420` | Setup (via MVTOSU) + list (note-list capture) | todo |
-| 21 | `ARCAPTR` arp note-list capture — `MB_ARPPEG.A:1678–~1740` | List (write, note-list variant §1.5) | todo |
-| 22 | `CASSDMP`/`CASSRES*` cassette — `MB_CASSETTE.A:60–417` | Whole region (legacy cassette; app out of scope) | todo |
+| 20 | `AIMSAV*` immediate-access save — `MB_IMMEDACC.A:305–420` | Setup (via MVTOSU) + list (note-list capture) | done — save = `MVTOSU` record packer (re-uses the setup encoding of rows 3–4: P1/P2 split ±21 etc.) + `NVRCKSG`; optional INS/CH path selects a list number (`INSIN`, error 46 if not a list) then calls `ARCAPTR` — no new transforms, capture format in §2.4.24 |
+| 21 | `ARCAPTR` arp note-list capture — `MB_ARPPEG.A:1678–~1740` | List (write, note-list variant §1.5) | done — writes the list record in NVRAM directly (U0 = `SETLADR`): P1 = note count as-is, **P2 = $63 (99) hardcoded marker**, P19 = most-recent velocity as-is, keys stored as captured MIDI numbers (internal arp key + 21 bias), P20–P27 = velocity nibble pairs (4-bit quantize of the 8-bit velocity, MSB/LSB alternating), then `NVRCKSG`. Non-identity: the −21 key bias (internal arp scale) and nibble packing; doc §4.5 matches |
+| 22 | `CASSDMP`/`CASSRES*` cassette — `MB_CASSETTE.A:60–417` | Whole region (legacy cassette; app out of scope) | done — **raw in memory space**: streams NVRAM byte-for-byte, each byte EOR'd with a transport ex-OR mask (`CASSEXM`) + per-record checksums; load applies the inverse XOR, verifies each record in a buffer, then writes verbatim to `NVRAM + (n−1)×size`, full 63-record bitmap, then whole-region checksum (+v2→v3 `NVRCVRT` if needed). Legacy hardware path — out of scope for the web app; mask/checksum are transport details (step 08) |
 
 #### 2.4.2 Setup — split points P1/P2 (`SLOSPLT`/`SHISPLT`, setup +8/+9)
 
@@ -1173,3 +1173,60 @@ to NVRAM, in this order; no value transform exists anywhere in the flow.
 Conversion both ways: identity on every byte (ROM pattern → NVRAM); afterwards the
 checksum is regenerated so the restored image verifies. There is no inverse path —
 restore only reads ROM.
+
+#### 2.4.23 Immediate-access save (`AIMSAV`/`AIMSAV5–9`)
+
+Saving from arpeggiator immediate-access mode introduces no new encoding: it re-uses
+the setup record packer `MVTOSU` (whose transforms are exactly rows 3–4 above — the
+split/slider ±21 conventions) and, for a selected list, the note-list capture in §2.4.24.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Save path | SAVE → write-protect check (`RAMPROT`) → `MVTOSU` packs the current arpeggiator/split/slider values into the setup record (rows 3–4 encoding) → `NVRCKSG` | `src`+`doc` | doc §4.1 (setup params); `MB_IMMEDACC.A:309-326` |
+| Note-list save path | INS/CH → `INSIN` list number (error 46 if not a MIDI list) → `SETLADR` + `ARCAPTR` (§2.4.24) | `src`+`doc` | doc §4.5; `MB_IMMEDACC.A:327-360` |
+
+Conversion both ways: none added here — the setup half is byte-identical to rows 3–4,
+and the list half is documented in §2.4.24.
+
+#### 2.4.24 Arpeggiator note-list capture (`ARCAPTR`)
+
+Capture writes a specialized list record (doc §4.5) **directly into NVRAM**
+(U0 = `SETLADR`), bypassing the `MLIST0` editor buffer. It is non-identity in two
+places: keys are re-based from the arpeggiator's internal key scale (bias −21) and
+velocities are quantized from 8 bits to nibbles.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| P1 note count | `ARNLCNT` as-is (0–16) — number of latched notes captured | `src`+`doc` | doc §4.5 P1; `MB_ARPPEG.A:1683-1687` |
+| P2 format flag | `$63` (99) hardcoded — the arp note-list marker; any other value makes it a plain list | `src`+`doc` | doc §4.5 P2 "must remain 99"; `MB_ARPPEG.A:1687-1689` |
+| P3–P18 keys | each active latched note: internal key ID **+ 21** = captured MIDI note, stored verbatim; unused slots keep `$00` (bytes pre-zeroed) | `src`+`doc` | doc §4.5 P3–18; `MB_ARPPEG.A:1697-1708` |
+| P19 most-recent velocity | `ARMRVEL` as-is (8-bit) — relevant only when setup P28 = 2 | `src`+`doc` | doc §4.5 P19; `MB_ARPPEG.A:1692-1695` |
+| P20–P27 velocity pairs | per active note, 8-bit `ARNLVEL` → 4 bits: even-indexed notes (0-origin) in the high nibble, odd-indexed in the low — doc §4.5's "left = odd (1,3,5…), right = even" is the same pairing 1-origin-numbered | `src`+`doc` | doc §4.5 P20–27; `MB_ARPPEG.A:1710-1730` |
+| Checksum | `NVRCKSG` regenerated at the end of capture | `src` | step 07 (checksum) |
+
+Conversion both ways: key byte ↔ captured MIDI note is identity at panel level; the
+transform lives between the arpeggiator's internal key scale and MIDI (±21 bias —
+`ARRESTR` subtracts 21 and range-checks < 88 on restore). Velocity is lossy: each
+8-bit velocity keeps only its high nibble (2 notes pack into one byte); restoration of
+the full 8-bit value is the arpeggiator runtime's concern, not a stored one.
+
+| Panel (captured) | Stored (hex) | Segment / note |
+| --- | --- | --- |
+| Note 21 (lowest arp key, internal key 0) | $15 | raw MIDI number — the +21 bias round-trips invisibly |
+| Note 69 (E3 — typical latched pitch) | $45 | raw MIDI number |
+| Velocity pair = max/max (both notes $F nibbles) | $FF | special: 4-bit-quantized; low velocity bits are not stored |
+
+#### 2.4.25 Cassette dump / load (`CASSDMP`/`CASSRES*`) — legacy, out of scope
+
+The hardware cassette port is the one I/O path the web app never emulates, but its
+data handling matters for completeness: in memory space it is byte-for-byte identical
+content; the differences from §2.4.21 are all transport-level.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Dump (`CASSDMP`) | streams all of NVRAM in data records (each `CRECSIZ` bytes), every byte EOR'd with an ex-OR mask (`CASSEXM`) after per-record checksum; sync tone + file header (software version, type $01) first | `src`+`doc` | doc §6 persistence (cassette); step 08 for the transport |
+| Load (`CASSRES*`) | level-detect → sync; each record: un-XOR into a buffer, verify its checksum, only then write verbatim to `NVRAM + (record−1)×length`; all 63 records (9×7 bitmap) must check, then whole-region `NVRCKSC` (+ v2→v3 `NVRCVRT` if the tape is old) | `src`+`doc` | doc §6; step 08 |
+
+Conversion both ways: identity in memory space — the ex-OR mask and per-record
+checksums are transport protection, not value encoding; every §2.1–§2.4 encoding
+passes through unchanged. WebMIDIBoard does not implement the cassette path (doc §6).
