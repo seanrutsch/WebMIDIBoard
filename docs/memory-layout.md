@@ -673,9 +673,10 @@ Kurzweil defaults (122, 123) confirm the no-offset special range. Tag `src`+`doc
 
 This section sweeps every firmware routine that **loads or stores** a Setup,
 Instrument, Master, or list record — looking for stored-vs-panel transforms not
-already documented in §2.1–§2.3 — then consolidates the result into one
-encoding table per parameter id (§2.4.2) and a master round-trip index
-(§2.4.3). All firmware references are to commit `2989d47` of
+already documented in §2.1–§2.3 — then consolidates the result into
+per-group transform subsections, a single consolidated encoding table that
+covers every parameter id exactly once (Pass C), and a master round-trip
+index (Pass D). All firmware references are to commit `2989d47` of
 `MIDIBoard_Source/src/`.
 
 **Scope.** In scope: the record compress/expand pair (`MB_XPCMSUBS.A`), the
@@ -708,9 +709,9 @@ examined (§2.4.1 is updated in place; see §2.4.2 for the resulting transforms)
 | 3 | `MVTOAI` — `MB_XPCMSUBS.A:291–458` | Instrument (read: record → active control block) | done — `IMCHAN`: ch byte = channel−1 (bits 0–3, 0-origin) \| mono count−1 (bits 4–7); `IPROG` verbatim (wire −1 at send, `XMITAI`); `ITRANSP` verbatim signed (VRAM adds +21 key bias — runtime); `IVELWMD` = vel option bits 4–6 \| right wheel mode bits 2–3 \| left wheel mode bits 0–1; bit-7s of `IFXDVEL`–`ISLDRB` → runtime flag byte (poly-press / mode-enable / mono-poly / omni / 3 region bits); velocity map rebuilt from `ILPVOFV`/`ILPVONV` bit 7s (MSB/LSB) → `AVMAP` = map×2; pressure map likewise from right pedal bit 7s; all other values copied with bit 7 stripped |
 | 4 | `MVFRAI` — `MB_XPCMSUBS.A:459–628` | Instrument (write: active control block → record) | done — exact inverse of row 3, plus zero-fills the record first (undefined bits = 0); pedal ON/OFF value bytes keep bit 7 for the map MSB/LSB (values are 7-bit), button OFF bytes keep bit 7 for mode; continuous/button destinations OR'd with their flag bits (as §2.3). No value transforms beyond rows 1–4's packing |
 | — | **Batch 3 — Setup panel layer** (`MB_LDSTSUBS.A`) | — | — |
-| 5 | `SVALCAT` + `SVLV00–26` / `SVALVAL` — `MB_LDSTSUBS.A:668–805` | Setup (validate, panel units) | todo |
-| 6 | `SVLG00–24` / `SVALGET` — `MB_LDSTSUBS.A:807–895` | Setup (read, panel units) | todo |
-| 7 | `SVLS00–24` / `SVALSTO` — `MB_LDSTSUBS.A:897–975` | Setup (write, panel units) | todo |
+| 5 | `SVALCAT` + `SVLV00–26` / `SVALVAL` — `MB_LDSTSUBS.A:668–805` | Setup (validate, panel units) | done — category table (`MB_LDSTSUBS.A:674`) and all 13 validators read; display-unit ranges confirmed for every existing setup param: splits 21–108 (±21 test + mutual-overlap check `SVLV00/02`); sliders 0–10; region 0–7; latch src 1–4 (zero fails); latch mode 0–4; play order / velocity source 0–7 (shared cat 12); gliss 0/1; shift ±12 two's complement; tempo raw byte (accepts 0–13, 20–255 — consistent with §2.1); duration 0–19; **shift limit 1–88 in firmware vs doc "0–88" (discrepancy, §2.4.7)**; option 1–7 |
+| 6 | `SVLG00–24` / `SVALGET` — `MB_LDSTSUBS.A:807–895` | Setup (read, panel units) | done — the only non-identity getters: splits `AD #21` (±21), latch src `INC A` (+1, §2.2.2), gliss bit-7→bit-0 double roll, option `LSR; INC` (÷2+1, §2.2.4); every other setup getter returns the working value as-is (sliders, region, latch mode, play order, velocity source — `ARNTVEL` is the 3-bit field, shift two's complement as-is, tempo/duration/limit raw bytes) |
+| 7 | `SVLS00–24` / `SVALSTO` — `MB_LDSTSUBS.A:897–975` | Setup (write, panel units) | done — exact inverses of row 6 (`SB #21`, `DEC A`, bit-0→bit-7, `DEC; ASL`); region store also rebuilds the runtime region mask (`ARPPGT1,X → ARRNMS`), tempo/duration stores trigger `UPDATPO` work-value recompute when the arp is on — both runtime, not encoding. No transform beyond rows 5–6 |
 | — | **Batch 4 — Instrument panel layer** (`MB_LDSTSUBS.A`) | — | — |
 | 8 | `VALCAT` + `VALV00–26` / `VALVAL` — `MB_LDSTSUBS.A:30–225` | Instrument (validate, panel units) | todo |
 | 9 | `VALG00–26` / `VALGET` — `MB_LDSTSUBS.A:227–435` | Instrument (read, panel units) | todo |
@@ -731,3 +732,133 @@ examined (§2.4.1 is updated in place; see §2.4.2 for the resulting transforms)
 | 20 | `AIMSAV*` immediate-access save — `MB_IMMEDACC.A:305–420` | Setup (via MVTOSU) + list (note-list capture) | todo |
 | 21 | `ARCAPTR` arp note-list capture — `MB_ARPPEG.A:1678–~1740` | List (write, note-list variant §1.5) | todo |
 | 22 | `CASSDMP`/`CASSRES*` cassette — `MB_CASSETTE.A:60–417` | Whole region (legacy cassette; app out of scope) | todo |
+
+#### 2.4.2 Setup — split points P1/P2 (`SLOSPLT`/`SHISPLT`, setup +8/+9)
+
+The record stores the split points as *scan-sequence key numbers* (0-origin from
+the lowest key); the panel shows MIDI note numbers. The ±21 conversion lives in the
+panel layer only — `MVTOSU`/`MVFRSU` copy splits verbatim between record and VRAM.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Field location | `SLOSPLT` (setup +8), `SHISPLT` (+9) — full byte each | `src` | `MB_STORAGE.A:492-493`; §1.5 |
+| Stored range | 0–87 (= panel 21–108, MIDI note numbers C3…G8); stored = **panel − 21** | `src`+`doc` | `SVLS00` (`SB #21`); `SVALCAT` "(21-108 …)"; doc §4.1 P1/P2 "21–108" |
+| Panel↔stored | panel = stored + 21 (`SVLG00`); stored = panel − 21 (`SVLS00`) — the only non-identity setup transform besides latch src / gliss flag / option | `src`+`doc` | `MB_LDSTSUBS.A:826-831`, `916-921`; doc §4.1 |
+| Validation | 0–87 in key units after the −21; plus mutual overlap check: P1 must be ≤ current right split, P2 ≥ left split (overlap returns `56 err`) | `src`+`doc` | `SVLV00/02` (`MB_LDSTSUBS.A:722-743`); doc §4.1 P2 "must be ≥ P1, else 56 err" |
+| Factory cross-check | FASETUP Setup 1 splits $1B/$3F = key numbers 27/63 → panel 48 (C3) / 84 (C6), the documented defaults | `src`+`doc` | `MB_SETUPS.A:42`; doc §4.1 defaults 48/84 |
+
+Conversion both ways is a constant offset of 21 (the scan-sequence key number of
+middle C, `60 − 39`): `panel = stored + 21`, `stored = panel − 21`.
+
+| Panel (MIDI note) | Stored (dec) | Stored (hex) | Segment / note |
+| --- | --- | --- | --- |
+| 21 (lowest key) | 0 | $00 | min: stored = panel − 21 |
+| 48 (C3 — factory default) | 27 | $1B | interior: stored = panel − 21 |
+| 108 (highest key) | 87 | $57 | max: stored = panel − 21 |
+
+#### 2.4.3 Setup — slider settings P10–P14 (`SATKREL`, `STOUPRS`, retrigger nibble)
+
+All five performance-slider settings are **raw 0–10** in every representation
+(panel, VRAM working value, record nibble). The only difference is *packing*:
+`SATKREL` = attack hi / release lo nibble, `STOUPRS` = touch hi / pressure lo
+nibble, retrigger = low nibble of `SNSSRTG`.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Field location | P10/P11 `SATKREL` +10 (bits 4–7 / 0–3); P12/P13 `STOUPRS` +11; P14 = `SNSSRTG` bits 0–3 | `src` | `MB_STORAGE.A:494-496`; §1.5 |
+| Stored range | 4-bit fields, values 0–10 — **raw, panel = stored** (a nibble can hold 0–15; the validator caps at 10) | `src`+`doc` | `SVLV04` (`CMP #11`); doc §4.1 P10–P14 "0, or 1–10" |
+| Panel↔stored | identity in all three layers: `SVLG04`/`SVLS04` read/write the working value as-is; `MVTOSU`/`MVFRSU` pack/unpack the nibble with no scaling (`MVTOWRK` is a plain store) | `src`+`doc` | `MB_LDSTSUBS.A:831`, `921`; `MB_TOUCHC.A:28`; §2.4 rows 1–2 |
+| Panel semantics | 0 = follow the physical slider position; 1 (fully down) – 10 (fully up) = fixed setting, slider input ignored | `src`+`doc` | doc §4.1 P10 "Meaning" column |
+| Factory cross-check | FASETUP Setup 1 `SATKREL` = $00, `STOUPRS` = $00 → all 0 (factory default) | `src`+`doc` | `MB_SETUPS.A:42`; doc §4.1 defaults 0 |
+
+Conversion both ways is the identity: `panel = field; field = panel` (0–10 in a 4-bit nibble).
+
+| Panel | Stored nibble (dec) | Segment / note |
+| --- | --- | --- |
+| 0 (follow slider — factory default) | 0 | min: raw |
+| 5 (mid-travel fixed setting) | 5 | interior: raw |
+| 10 (fully up — editor maximum) | 10 | max: raw; nibble could hold 11–15 in a corrupted dump, but no editor path can write them |
+
+#### 2.4.4 Setup — play order + glissando P23/P24 (`SNSAGAS` bits 0–6 / bit 7)
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Field location | P23 play order = `SNSAGAS` bits 4–6; P24 gliss flag = `SNSAGAS` bit 7 (VRAM: `ARSEQNC` bits 0–2, `ARGLISS` bit-7 flag byte) | `src` | `MB_STORAGE.A:498`; §1.5 |
+| P23 stored range | 3-bit field, values 0–7 — **raw, panel = stored** (as-is in all three layers) | `src`+`doc` | `SVLG12`/`SVLS12`; `SVLV12` (`CMP #8`); doc §4.1 P23 "0–7" |
+| P23 panel semantics | 0 as played; 1/5 up-down; 2/6 up then down… (doc P23 table); odd = no end-note repeats, even = repeats | `src`+`doc` | doc §4.1 P23 table |
+| P24 stored form | 0/1 **as a bit flag**: VRAM keeps it in bit 7 (`ARGLISS`), record bit 7 of `SNSAGAS`; the editor rolls bit 0 ⇄ bit 7 | `src`+`doc` | `SVLS14` (`LSR A; ROR A`); `SVLG14` (two rolls + mask) |
+| P24 validation | 0/1 in display units (fail above 1) | `src`+`doc` | `SVLV14`; doc §4.1 P24 "0–1" |
+| Factory cross-check | FASETUP Setup 1 `SNSAGAS` = $0C → play order 0, gliss off (documented defaults) | `src`+`doc` | `MB_SETUPS.A:42`; doc §4.1 defaults 0/0 |
+
+P23 conversion is the identity: `panel = field; field = panel` (0–7 in a 3-bit
+field). P24 conversion is a bit-position move only: `panel = flag; field =
+panel` (0/1 in a 1-bit field).
+
+| Panel | Field (dec) | Segment / note |
+| --- | --- | --- |
+| P23 = 0 (as played — factory default) | 0 | min: raw |
+| P23 = 4 (up-down, end notes repeated) | 4 | interior: raw |
+| P23 = 7 (random C); P24 = 0 / 1 | 7; gliss flag 0 / $80 in `SNSAGAS` bit 7 | max: raw; flag row shows record byte form |
+
+#### 2.4.5 Setup — note shift P25 (`SNSSRTG` bit 7 sign + `SNSAGAS` bits 0–3 magnitude)
+
+P25 is a **signed** value stored *split across two record bytes*: the sign in
+`SNSSRTG` bit 7, the magnitude (0–12) in `SNSAGAS` bits 0–3. The VRAM working
+value `ARSHIFT` is the ordinary two's-complement byte (−12…+12), so panel = stored
+value exactly; the split is a packing detail of the record.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Field location | sign = `SNSSRTG` bit 7; magnitude = `SNSAGAS` bits 0–3 (4-bit field, holds 0–15) | `src` | `MB_STORAGE.A:496-498`; §1.5 |
+| Stored range | signed −12…+12 — **raw two's complement, panel = stored** (no offset); negatives are entered in complement form | `src`+`doc` | `SVLG16`/`SVLS16` as-is; doc §4.1 P25 "−12…+12, negatives via complement entry" |
+| Panel↔stored | `panel = ARSHIFT` (two's complement); record: sign bit from bit 7, magnitude `ABS(ARSHIFT)` (`MVTOSU`), rebuilt on read (`MVFRSU`) | `src`+`doc` | `MB_LDSTSUBS.A:862`, `955-957`; rows 1–2 |
+| Validation | accept if 0…+12 or −1…−12 (two's-complement compares) | `src`+`doc` | `SVLV16` (`CMP #13` / `CMP #-12`) |
+| Factory cross-check | FASETUP Setup 1: sign bit clear, magnitude $0C → +12 (doc notes factory Setup 1 uses +12; default is 0) | `src`+`doc` | `MB_SETUPS.A:42`; doc §4.1 P25 |
+
+Conversion both ways is the identity on the signed value: `panel = stored` (two's
+complement byte; max magnitude 12 fits the 4-bit field with room to spare).
+
+| Panel | Sign bit (SNSSRTG b7) | Magnitude (SNSAGAS nibble) | Segment / note |
+| --- | --- | --- | --- |
+| −12 (min) | 1 | 12 ($0C) | min: raw two's complement |
+| 0 (default) | 0 | 0 ($00) | interior: raw two's complement |
+| +12 (max; factory Setup 1) | 0 | 12 ($0C) | max: raw two's complement |
+
+#### 2.4.6 Setup — note duration + velocity source P27/P28 (`SDURVEL`)
+
+Both arp note fields share one record byte: `SDURVEL` bits 0–4 = duration,
+bits 5–7 = velocity source. Both are **raw** in every layer.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Field location | P27 duration = `SDURVEL` bits 0–4 (5-bit, holds 0–31); P28 velocity source = bits 5–7 (3-bit, holds 0–7) | `src` | `MB_STORAGE.A:503`; §1.5 |
+| P27 stored range | 0–19 — **raw, panel = stored** (validator caps the 5-bit field at 19) | `src`+`doc` | `SVLG20`/`SVLS20`; `SVLV20` (`CMP #20`); doc §4.1 P27 "0, 1–9, 10–19" |
+| P28 stored range | 0–7 — **raw, panel = stored** (`ARNTVEL` is the 3-bit field itself) | `src`+`doc` | `SVLG12`/`SVLS12`; `SVLV12` (`CMP #8`); doc §4.1 P28 "0–7" |
+| Factory cross-check | FASETUP Setup 1 `SDURVEL` = $27 → duration 7 (1 beat), velocity source 1 (as played when latched) — documented defaults | `src`+`doc` | `MB_SETUPS.A:46`; doc §4.1 defaults 7/1 |
+
+Conversion both ways is the identity for both fields (byte = velocity source << 5 \|
+duration).
+
+| Panel | Stored field (dec) | `SDURVEL` byte (hex) | Segment / note |
+| --- | --- | --- | --- |
+| P27 = 0 (mono pressure) / P28 = 0 (fixed from instrument P47) | 0 / 0 | $00 | min: raw |
+| P27 = 7 (1 beat) / P28 = 1 (as played when latched — factory default) | 7 / 1 | $27 | interior: raw; matches factory byte exactly |
+| P27 = 19 (2 s) / P28 = 7 (control pedal 2 — editor max) | 19 / 7 | $F3 | max: raw; editor maxima |
+
+#### 2.4.7 Setup — shift limit P29 (`SSHFLMT`, setup +17)
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Field location | `SSHFLMT` bits 0–6 (full byte; bit 7 unused) | `src` | `MB_STORAGE.A:504`; §1.5 |
+| Stored range | **firmware validator accepts 1–88** (`BEQ fail` on zero, `CMP #89`) — raw byte | `src` | `SVLV22`, `MB_LDSTSUBS.A:786-790` |
+| Discrepancy | doc §4.1 P29 says "0–88" but the firmware rejects 0 — the documented lower bound is unreachable from any editor path; correct doc to **1–88** | `src` over `doc` | `SVLV22`; doc §4.1 P29 (to be corrected) |
+| Panel↔stored | identity in all three layers: `SVLG22`/`SVLS22` as-is; record byte verbatim | `src`+`doc` | `MB_LDSTSUBS.A:874`, `969-975` |
+| Factory cross-check | FASETUP Setup 1 `SSHFLMT` = $0C → 12 (documented default) | `src`+`doc` | `MB_SETUPS.A:42`; doc §4.1 default 12 |
+
+Conversion both ways is the identity: `panel = stored; stored = panel` (1–88 in a 7-bit field).
+
+| Panel | Stored (dec) | Segment / note |
+| --- | --- | --- |
+| 1 (firmware minimum; doc's "0" is rejected by the editor) | 1 | min: raw |
+| 12 (factory default) | 12 | interior: raw |
+| 88 (editor maximum) | 88 | max: raw |
