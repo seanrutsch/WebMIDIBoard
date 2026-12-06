@@ -324,7 +324,7 @@ resolved against the v3.0 firmware.
 | 26 | Tempo source / rate | 1–14, or fixed 40–999 bpm | 1 (Slider A) | See table below. Fixed-rate scrolling steps: 1 bpm ≤100, 2 bpm to 250, 5 bpm to 500, 10 bpm to 999 |
 | 27 | Note duration (arp notes) | 0, 1–9, 10–19 | 7 (1 beat) | See table below; clamped at high internal tempos — see Section 5.5 |
 | 28 | Note-on velocity source (arp) | 0–7 | 1 (as played when latched) | See table below |
-| 29 | Shift limit | 0–88 | **12** | Maximum semitone distance of the first cycle note from its original pitch before P30 applies |
+| 29 | Shift limit | 1–88 (the editor rejects 0) | **12** | Maximum semitone distance of the first cycle note from its original pitch before P30 applies |
 | 30 | Limit option (at shift limit) | 1–7 | **3** | See table below |
 
 **P22 Latch modes.** `0` Latching off — notes arpeggiate only while their keys are held;
@@ -393,7 +393,7 @@ re-shifts that amount in the opposite direction (adds slight randomness).
 | 11 | Poly pressure (per-key) on/off | 0–1 | 0 | Independent per-key channel pressure, re-sent every 20 ms while a key is held |
 | 12 | Mono pressure destination | 0–125 (offset rule applies) | 123 (= MIDI#122 channel pressure) | Key pressure routed to one destination |
 | 13 | Left wheel mode | 0–3 | 0 (center = 64, normal) | See wheel-mode table below |
-| 14 | Left wheel destination | 0, 1–125 (offset) + Kurzweil-proprietary 122–128 | 122 (pitch bend, no offset) | Primary destination of the left wheel |
+| 14 | Left wheel destination | 0, 1–125 (offset) — the editor caps at 125 | 122 (pitch bend, no offset) | Primary destination of the left wheel |
 | 15 | Right wheel mode | 0–3 | 3 (dual destination) | Same set as P13 |
 | 16 | Right wheel destination | same as P14 | 2 (= MIDI#1 modulation) | Primary destination of the right wheel (wheel up in factory preset) |
 | 17 | Slider A destination | same as P14 | 0 (no response) | |
@@ -426,7 +426,7 @@ re-shifts that amount in the opposite direction (adds slight randomness).
 | 44 | Right wheel secondary destination | same as P43 | 3 (= MIDI#2 breath) | |
 | 45 | Velocity map (curve for keystrike → velocity) | 1–4 | 1 (linear) | `2` Kurzweil-250 low-emphasis curve; `3` Kurzweil-150 double curve; `4` DX7-style rescale |
 | 46 | Pressure map (curve for pressure → value) | 1–2 | 1 | `2` = more finger pressure to initiate, less for full scale. Also used by the Arp's mono-pressure sources |
-| 47 | Fixed velocity | 0–127 | 64 | The velocity used when P10 = 0, or by Arp notes when Setup P28 = 0 |
+| 47 | Fixed velocity | 1–127 (the editor rejects 0) | 64 | The velocity used when P10 = 0, or by Arp notes when Setup P28 = 0 |
 | 48 | All Notes Off on all-keys-up | 0–1 | 0 | Sends All Notes Off when the last key is released (useful for Roland compatibility) |
 
 **P10 Velocity options** (verified against the v3.0 firmware, `MB_PLAY.A`). A "silent
