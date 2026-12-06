@@ -1339,3 +1339,34 @@ the only layer an app writes.
 
 All 48 ids appear exactly once: raw ×33, offset ×4 (P1/P4/P45/P46), other ×11
 (P5/P6, P7–P9, P11, the four button modes, A-N-O).
+
+#### 2.4.28 Consolidated encoding table — Master and list fields
+
+Master parameters (doc §4.3), plain MIDI-list fields (doc §4.4) and the arpeggiator
+note-list variant's 27 fields (doc §4.5, `MLCHAN` = 99); classes confirmed against
+the Sweep log and §2.4.17/§2.4.20/§2.4.24 (firmware commit `2989d47`).
+
+| Parameter | Encoding (raw / offset / scaled / other) | Defined in |
+| --- | --- | --- |
+| MP1 receive Program Change mapping | **raw** (stored byte = display value; the write path clamps entries 17–99 onto 99 — "all channels") | §2.4.17 |
+| MP2 SysEx unit ID | **raw** (0–127) | §2.4.17 |
+| List P1 byte count | **raw** (0–28) | §2.4.20 |
+| List P2 channel modifier | **raw** (0–16, or 99 = arp note-list marker; the write path clamps entries 17–98 onto 99) | §2.4.20 |
+| List P3–P30 message bytes | **raw** (all 256 values valid; hex display only) | §2.4.20 |
+| Arp P1 note count | **raw** (0–16, captured live) | §2.4.24 |
+| Arp P2 format flag | **other** (hardcoded $63 = 99 on capture; not an editable value) | §2.4.24 |
+| Arp P3–P18 note numbers | **raw** (MIDI key numbers; the internal −21 scan-sequence bias is applied only in engine arithmetic, so stored = captured MIDI note) | §2.4.24 |
+| Arp P19 most-recent velocity | **raw** (0–127) | §2.4.24 |
+| Arp P20–P27 velocity pairs | **other** (two 4-bit velocities packed per byte: even-numbered note → high nibble, odd → low) | §2.4.24 |
+
+The 99-clamp normalization (entries in the upper range collapse onto 99, and
+decrement-stepping from the top jumps to one below the plain range) has two
+instances with identical shape: master MP1 (plain 0–16, 99 = all channels) and list
+P2 (plain 0–16, 99 = note-list marker) — §2.4.17 and §2.4.20 document each; a single
+shared implementation covers both.
+
+Arp-list level note: the P3–P18 keys are stored as MIDI numbers in the record, but
+the engine re-biases them internally (−21) on restore with a range check — the same
+three-level ±21 pattern as Setup P1/P2 (never cancels in storage) and the Instrument
+active block (cancels). Only the arp velocity nibble pairs P20–P27 are a packing
+encoding; everything else above is raw identity.
