@@ -1271,3 +1271,71 @@ remaining twelve positions have no record field (`src`+`doc`).
 The ±21 offset on P1/P2 never cancels in a round trip — the record genuinely stores
 scan-sequence key numbers. This is the only non-cancelling ±21 in Setup; contrast
 the Instrument's active-block key bias, which *does* cancel (§2.4.8/§2.4.10).
+
+#### 2.4.27 Consolidated encoding table — Instrument P1–P48
+
+All 48 parameter positions of doc §4.2, each exactly once; classes confirmed against
+the Sweep log (§2.4.1) and the §2.3/§2.4.x subsections (firmware commit `2989d47`),
+not assumed. The fifteen destination parameters (P12, P14–P20, P22/P26/P30/P34,
+P37/P40) are all `raw` in the stored-vs-panel sense: storage is verbatim and the
+±1 MIDI-destination offset is applied at *send* time, never in storage (§2.3).
+
+| Parameter | Encoding (raw / offset / scaled / other) | Defined in |
+| --- | --- | --- |
+| P1 MIDI channel | **offset** −1 (stored nibble = panel − 1, `IMCHAN` bits 0–3) | §2.4.9 |
+| P2 program number | **raw** (0, 1–128 verbatim; the MIDI wire −1 happens only at send time) | §2.4.10 |
+| P3 transposition | **raw** (signed two's complement −99…+99; the active-block ±21 key bias cancels in round trip) | §2.4.10 |
+| P4 mono-mode channel count | **offset** −1 (stored nibble = panel − 1, `IMCHAN` bits 4–7) | §2.4.9 |
+| P5 mono/poly mode | **other** (three-state ⇄ two bit-7 flags: shared send-enable + direction) | §2.4.11 |
+| P6 omni mode | **other** (three-state ⇄ two bit-7 flags) | §2.4.11 |
+| P7 lower region active | **other** (bit-7 flag of `ISLDRB`; 0/1) | §2.4.12 |
+| P8 middle region active | **other** (bit-7 flag of `ISLDRA`; 0/1) | §2.4.12 |
+| P9 upper region active | **other** (bit-7 flag of `IRWHLSD`; 0/1) | §2.4.12 |
+| P10 velocity option | **raw** (3-bit, 0–4 in `IVELWMD`) | §2.4.13 |
+| P11 poly pressure on/off | **other** (bit-7 flag of `IFXDVEL`; 0/1) | §2.4.12 |
+| P12 mono pressure destination | **raw** (verbatim; send-time offset rule, §2.3) | §2.4.14, §2.3 |
+| P13 left wheel mode | **raw** (2-bit, 0–3 in `IVELWMD`) | §2.4.13 |
+| P14 left wheel primary destination | **raw** (verbatim; editor caps at 125 — doc §4.2 says "122–128", src over `doc`) | §2.4.14, §2.3 |
+| P15 right wheel mode | **raw** (2-bit, 0–3 in `IVELWMD`) | §2.4.13 |
+| P16 right wheel primary destination | **raw** (verbatim; send-time offset rule, §2.3) | §2.4.14, §2.3 |
+| P17 slider A destination | **raw** (verbatim; send-time offset rule, §2.3) | §2.4.14, §2.3 |
+| P18 slider B destination | **raw** (verbatim; send-time offset rule, §2.3) | §2.4.14, §2.3 |
+| P19 control pedal 1 destination | **raw** (verbatim; send-time offset rule, §2.3) | §2.4.14, §2.3 |
+| P20 control pedal 2 destination | **raw** (verbatim; send-time offset rule, §2.3) | §2.4.14, §2.3 |
+| P21 button 1 mode | **other** (bit-7 flag of the off-value byte; 0 = momentary, 1 = toggle) | §2.4.14 |
+| P22 button 1 destination | **raw** (full byte, 0–128 incl. sequencer commands) | §2.4.14, §2.3 |
+| P23 button 1 on-value | **raw** (7-bit, 0–127; 0/127-only when the destination is a sequencer command) | §2.4.14 |
+| P24 button 1 off-value | **raw** (7-bit, 0–127; the byte's bit 7 is P21) | §2.4.14 |
+| P25 button 2 mode | **other** (bit-7 flag of the off-value byte) | §2.4.14 |
+| P26 button 2 destination | **raw** (full byte, 0–128) | §2.4.14, §2.3 |
+| P27 button 2 on-value | **raw** (7-bit, 0–127) | §2.4.14 |
+| P28 button 2 off-value | **raw** (7-bit, 0–127; bit 7 is P25) | §2.4.14 |
+| P29 button 3 mode | **other** (bit-7 flag of the off-value byte) | §2.4.14 |
+| P30 button 3 destination | **raw** (full byte, 0–128) | §2.4.14, §2.3 |
+| P31 button 3 on-value | **raw** (7-bit, 0–127) | §2.4.14 |
+| P32 button 3 off-value | **raw** (7-bit, 0–127; bit 7 is P29) | §2.4.14 |
+| P33 button 4 mode | **other** (bit-7 flag of the off-value byte; factory default toggle) | §2.4.14 |
+| P34 button 4 destination | **raw** (full byte, 0–128) | §2.4.14, §2.3 |
+| P35 button 4 on-value | **raw** (7-bit, 0–127) | §2.4.14 |
+| P36 button 4 off-value | **raw** (7-bit, 0–127; bit 7 is P33) | §2.4.14 |
+| P37 right pedal destination | **raw** (full byte, 0–128; send-time offset rule, §2.3) | §2.4.14, §2.3 |
+| P38 right pedal on-value | **raw** (7-bit, 0–127; the byte's bit 7 is a pressure-map bit) | §2.4.14, §2.4.15 |
+| P39 right pedal off-value | **raw** (7-bit, 0–127; bit 7 is a pressure-map bit) | §2.4.14, §2.4.15 |
+| P40 left pedal destination | **raw** (full byte, 0–128; send-time offset rule, §2.3) | §2.4.14, §2.3 |
+| P41 left pedal on-value | **raw** (7-bit, 0–127; bit 7 is a velocity-map bit) | §2.4.14, §2.4.15 |
+| P42 left pedal off-value | **raw** (7-bit, 0–127; bit 7 is a velocity-map bit) | §2.4.14, §2.4.15 |
+| P43 left wheel secondary destination | **raw** (verbatim; editor caps at 125 — doc §4.2 says "122–128", src over `doc`) | §2.4.14, §2.3 |
+| P44 right wheel secondary destination | **raw** (verbatim; editor caps at 125 — same discrepancy) | §2.4.14, §2.3 |
+| P45 velocity map | **offset** −1 (stored field = panel − 1; the two bits are split across the left pedal's off/on value bytes) | §2.4.15 |
+| P46 pressure map | **offset** −1 (stored field = panel − 1; two bits split across the right pedal's off/on value bytes) | §2.4.15 |
+| P47 fixed velocity | **raw** (7-bit; the editor accepts 1–127 while doc §4.2 says "0–127", src over `doc`) | §2.4.15 |
+| P48 All Notes Off on all-keys-up | **other** (bit-7 flag of `IMONOPD`; 0/1) | §2.4.15 |
+
+Level note: the five active-block-level conversions of §2.4.8 (P1 +1, P3 ±21,
+P5/P6 flag decode, P45 ×2−1, P46 −1) all operate *between* the record and the VRAM
+working block, and every one of them is already reflected in this table's record-level
+classes. Do not apply a §2.4.8 transform on top of this table — the record bytes are
+the only layer an app writes.
+
+All 48 ids appear exactly once: raw ×33, offset ×4 (P1/P4/P45/P46), other ×11
+(P5/P6, P7–P9, P11, the four button modes, A-N-O).
