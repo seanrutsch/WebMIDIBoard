@@ -1532,6 +1532,97 @@ address-window rule here is what §3.1's coverage depends on.)
 
 ### 3.4 Worked examples
 
-Two inputs — a tiny hand-sized one and the full factory Setup #1 record — run
-through `INICKSM`/`ADDCKSM`, with every intermediate register value. (Populated
-in the next commit.)
+Two inputs — a tiny synthetic one and the full factory Setup #1 record — run
+through `INICKSM`/`ADDCKSM`, with every intermediate register value. Both feed
+the §3.1 loop (`cs ← $0000`; per byte: `cs ← rotl16(cs)`, then
+`cs ← (cs + b) mod 2^16`) over an *isolated* block, i.e. as if `NVRCKG0` were
+pointed at that block (`src`: the loop and order are `MB_MISCSUBS.A:518-532`,
+`MB_MATHSUBS.A:761-800`). Because the register is rotated before each add, a
+block's checksum depends on where in the region it sits — an isolated block is
+therefore a demonstration of the loop, not a slice of the full-region value.
+An implementer applying the §3.1 pseudo-code to exactly these bytes reproduces
+every row below by hand.
+
+#### 3.4.1 Tiny input: ten `$FF` bytes (synthetic) — tag `src`
+
+The register grows by a factor of two plus `$FF` each step (so its high bits
+stay live); in the final two steps bit 15 of the register is set *before* the
+rotate, so old bit 15 wraps to bit 0 — `$FE01` rotates to `$FC03`, not
+`$FC02`. `src`
+
+| Step | Input byte | `rotl16(cs)` (rotate first) | `cs` after add |
+| --- | --- | --- | --- |
+| 1 | `$FF` | `$0000` | `$00FF` |
+| 2 | `$FF` | `$01FE` | `$02FD` |
+| 3 | `$FF` | `$05FA` | `$06F9` |
+| 4 | `$FF` | `$0DF2` | `$0EF1` |
+| 5 | `$FF` | `$1DE2` | `$1EE1` |
+| 6 | `$FF` | `$3DC2` | `$3EC1` |
+| 7 | `$FF` | `$7D82` | `$7E81` |
+| 8 | `$FF` | `$FD02` | `$FE01` |
+| 9 | `$FF` | `$FC03` (bit-15 wrap) | `$FD02` |
+| 10 | `$FF` | `$FA05` (bit-15 wrap) | `$FB04` |
+
+Result: `cs = $FB04`; stored low byte first → `$04` then `$FB`
+(`NVRCKSG`, `MB_MISCSUBS.A:514-516`). Contrast: a plain 16-bit sum without
+rotation would be `10 × $FF = $09F6` ≠ `$FB04` — the rotation is what makes
+*bit position* (not just byte value) significant, per the `ADDCKSM` comment
+(`MB_MATHSUBS.A:753-758`). `src`
+
+#### 3.4.2 Record-sized block: factory Setup #1 (18 bytes) — tags `src`
+
+Byte values are the first record of `FASETUP`, `MB_SETUPS.A:34-45` (`src`) —
+the factory Setup #1 that `RESTOR` copies to `$2020..$202F`, region bytes
+32–49 (offsets per §1.6). Field names/offsets are §1.5.
+
+| Offset | Byte | Field (§1.5) | Contents (firmware comment, `MB_SETUPS.A:34-45`) |
+| --- | --- | --- | --- |
+| +0 | `$01` | `SINSTRS[0]` | first instrument = 1 |
+| +1..+7 | `$00` × 7 | `SINSTRS[1..7]` | remaining instrument slots null |
+| +8 | `$1B` (27) | `SLOSPLT` | left split C3 = 48 − 21 |
+| +9 | `$3F` (63) | `SHISPLT` | right split C6 = 84 − 21 |
+| +10 | `$00` | `SATKREL` | attack, release (both off) |
+| +11 | `$00` | `STOUPRS` | touch, pressure sens (both off) |
+| +12 | `$20` | `SNSSRTG` | note-shift sign / limit opt / retrigger |
+| +13 | `$0C` | `SNSAGAS` | gliss, play order, shift magnitude |
+| +14 | `$C0` | `SREGLCM` | latch controller, mode, region |
+| +15 | `$00` | `SATEMPO` | tempo source/rate off (slider A) |
+| +16 | `$27` | `SDURVEL` | velocity source, duration (as played) |
+| +17 | `$0C` (12) | `SSHFLMT` | shift limit = 1 octave |
+
+| Step (offset) | Input byte | `rotl16(cs)` | `cs` after add |
+| --- | --- | --- | --- |
+| +0 | `$01` | `$0000` | `$0001` |
+| +1..+7 | `$00` × 7 | doubles each step: `$0002`, `$0004`, …, `$0080` | `$0002`, `$0004`, `$0008`, `$0010`, `$0020`, `$0040`, `$0080` |
+| +8 | `$1B` | `$0100` | `$011B` |
+| +9 | `$3F` | `$0236` | `$0275` |
+| +10 | `$00` | `$04EA` | `$04EA` |
+| +11 | `$00` | `$09D4` | `$09D4` |
+| +12 | `$20` | `$13A8` | `$13C8` |
+| +13 | `$0C` | `$2790` | `$279C` |
+| +14 | `$C0` | `$4F38` | `$4FF8` |
+| +15 | `$00` | `$9FF0` (bit 13) | `$9FF0` |
+| +16 | `$27` | `$3FE1` (bit-15 wrap of `$9FF0`) | `$4008` (carry out of low byte) |
+| +17 | `$0C` | `$8010` | `$801C` |
+
+Result: `cs = $801C`; stored low byte first → `$1C` then `$80`. Two features
+worth noting, both `src`:
+
+- Bytes +1..+7 are all `$00`, yet the register walks `$0002 → $0080` — the
+  rotate makes zero bytes significant (the `"TO MAKE $00 SIGNIFICANT"`
+  rationale, `MB_MATHSUBS.A:753-758`).
+- Step +16 exercises both of the loop's carry paths at once: old bit 15
+  wrapping to bit 0 in the rotate, *and* a carry out of the low byte when
+  `$27` is added (`$3FE1 + $27 = $4008`).
+
+Caveat: in the real full-region checksum this record would start from whatever
+register value bytes 0–31 produced, so `$801C` is **not** Setup #1's
+contribution to the 8114-byte value — it is what `NVRCKG0` would yield for a
+region consisting of exactly this record. In an actual dump the same 18 bytes
+appear as wire data bytes 65–100 (two MIDI bytes per region byte, high nibble
+first — §3.1), riding along as ordinary data with no per-record framing; the
+*only* checksum in the message is the single `NVRCSUM` over all 8114 bytes.
+
+**Acceptance (step 07).** §3.1 states the algorithm in full; these examples
+agree with it row for row, so an implementer can compute and verify the
+dump checksum from this section alone.
