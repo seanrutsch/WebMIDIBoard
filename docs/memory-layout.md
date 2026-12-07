@@ -1770,3 +1770,76 @@ every length class: exactly 16384 data bytes ⇒ v3 (parse), exactly 8192 ⇒ v2
 (recognized, refused per plan decision), anything else or odd ⇒ malformed (refused);
 the structural differences (§3.5.2) and the v2.x image layout are pinned to
 line-precise `src` refs.
+
+## 4. SysEx wire protocol (steps 09–10)
+
+Byte-level map of the MIDI messages exchanged between a computer and the
+MIDIBoard, derived from the v3.0 firmware source (commit `2989d47`) and the
+manual's Appendix 2 as reproduced in `docs/editing-capabilities.md` §6.4
+("Verified"). Device-side facts are tagged `src`, manual-only claims `doc`;
+firmware beats docs, and discrepancies are logged where found (§4.1.5).
+
+### 4.1 Header and message layouts (step 09)
+
+This step documents the common header, the three Setup-memory edit message
+families (Read `06`, Write `05`, Acknowledge `7F`), and the error-reply
+behavior — each with a hex example. The bulk Setup-memory dump/load message,
+and the full addressing rules and limits, belong to step 10.
+
+### 4.1.1 Common header (both directions)
+
+Every MIDIBoard SysEx message, in both directions, has the same five-byte
+header before its data bytes:
+
+| Byte | Name | Value | Tag | Firmware ref (commit `2989d47`) / doc ref |
+| --- | --- | --- | --- | --- |
+| 1 | Start of Exclusive (SOX) | `$F0` fixed | `src`+`doc` | all send header tables, `MB_SENDSUBS.A:439-442`; receive SOX branch `MB_IOSUBS.A:258, 286`; doc §6.4 |
+| 2 | Manufacturer ID (Kurzweil) | `$07` fixed | `src`+`doc` | receive test `MB_IOSUBS.A:369-371`; send tables; doc §6.4 |
+| 3 | Unit ID = Master Parameter 2 (`MSYSXID`) | `$00`–`$7F`; matching rules below | `src`+`doc` | receive match `MB_IOSUBS.A:374-381`; send substitution `$FE`→`SYSEXID`, `MB_SENDSUBS.A:428-437`; doc §6.4 |
+| 4 | Product ID (MIDIBoard) | `$4D` fixed | `src`+`doc` | receive test `MB_IOSUBS.A:387-390`; send tables; doc §6.4 |
+| 5 | Message type | `07` bulk dump (step 10) · `06` Read · `05` Write · `7F` Ack | `src`+`doc` | dispatch `MB_IOSUBS.A:419-423`; send tables; doc §6.4 |
+| 6… | Data (family-specific) | see §4.1.2–§4.1.5 | — | per family |
+| last | End of Exclusive (EOX) | `$F7` | `src`+`doc` | every send table; receive EOX branch `MB_IOSUBS.A:312-313`; doc §6.4 |
+
+**Unit-ID (byte 3) matching.** Outgoing messages substitute the device's
+*current* Master Parameter 2 for a `$FE` placeholder in the header table
+(`SENDHDR`, `MB_SENDSUBS.A:428-437`); `SYSEXID` is a working copy of
+`MSYSXID` loaded at power-up (`MB_INIT.A:102`) and saved by the MP edit flow
+(`MB_EDIT.A:1542`); factory default is `$00` (`MB_SETUPS.A:23`). An *incoming*
+message matches when **any** of: its ID byte is `$00` (matches any unit), it
+equals the device's current MP2, or the device's MP2 is `$00` (device listens
+to any unit) — `MB_IOSUBS.A:374-381`. Doc §6.4 states the same rule for the
+bulk dump ("a zero on either side matches anything").
+
+**Hex example** — header with device MP2 = `$32`, Read Memory command:
+`F0 07 32 4D 06`. The same message addressed to any unit:
+`F0 07 00 4D 06`. (Full messages in §4.1.2–§4.1.4.)
+
+**Device-side receive gates.** Two firmware conditions apply before any of
+these messages is acted on:
+
+| Gate | Behavior | Tag | Firmware ref (commit `2989d47`) / doc ref |
+| --- | --- | --- | --- |
+| MIDI IN (merge) flag ON | **OFF after power-up** — with it off, received bytes (all SysEx data included) are discarded and never queued | `src`+`doc` | flag bit 7 of `MIDI_IN`, `MB_STORAGE.A:300`; cleared at init, `MB_INIT.A:77`; receive branch, `MB_IOSUBS.A:708-734`. Doc §6.4's "MIDI MERGE on" is this flag — the firmware comment names it "MIDI IN (MERGE)" |
+| Byte gap ≤ `MAXWAIT` seconds while a message is in flight | If the next SysEx byte does not arrive within 30 s (v3.01; v3.0 used 5), the device briefly displays "Sy Ec t IME" and re-initializes its receiver; a half-received message then simply ends, with no completion action (no Ack, no checksum recalc) | `src` | `MAXWAIT = 30`, `MIDIBORD.A:274`; timeout path, `MB_IOSUBS.A:301-305`; message string, `MB_DISPSUBS.A:498` |
+
+**Receive state machine (edit messages).** Recognition of an edit message is
+a byte-at-a-time match against the header; the firmware calls it `MESTATE`
+(`MB_IOSUBS.A:228-245`, 366-390):
+
+| State | Expects (byte just received) | On mismatch |
+| --- | --- | --- |
+| 0 | `$07` (Kurzweil ID) | → 255: merge-through, no reply |
+| 1 | unit ID — matches per the rules above | → 255 |
+| 2 | `$4D` (product ID) | → 255 |
+| 3 | command code (`$06`/`$05`; anything else fails) | → 255 |
+| 4–7 | address nibbles, first received = most significant (high byte, then low) | — |
+| 8 | address complete: copied to the memory pointer; high byte `$20`–`$3F` is re-mapped onto the NVRAM base (identity on the shipped long board, `$2000`), and a checksum-recalc flag is set for that range | — |
+| 9–11 | count nibbles, same order (16-bit) → state 12 on the last; a count of 0 skips data processing | — |
+| 12/13 | alternating high/low *data* nibbles (Write only); each completed byte is stored at once | — |
+| 128 | write data complete — waiting for EOX; on EOX: recalc checksum if flagged, then send Ack | — |
+| 129 | read complete — waiting for EOX; on EOX: send the Write-framed reply (§4.1.2) | — |
+| 255 | match failed earlier; remaining bytes of the message are only re-sent (merged) on MIDI Out — **no response of any kind** | — |
+
+States 128/129 are the only two that produce a reply on EOX
+(`MIMRGYZ`, `MB_IOSUBS.A:486-490`).
