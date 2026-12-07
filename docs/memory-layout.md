@@ -1626,3 +1626,58 @@ first — §3.1), riding along as ordinary data with no per-record framing; the
 **Acceptance (step 07).** §3.1 states the algorithm in full; these examples
 agree with it row for row, so an implementer can compute and verify the
 dump checksum from this section alone.
+
+### 3.5 v2.x vs v3 dump detection (step 08)
+
+The bulk Setup-memory dump (§6.4; framing per §3.1) exists in **two versions on the
+wire**: a v3 stream carrying all 8192 region bytes (16384 data nibbles) and a v2.x
+stream carrying exactly half — the 4096-byte v2.x memory image (8192 data nibbles).
+The SysEx header is identical in both versions, so **data length is the sole
+discriminator**: one count check classifies every stream. The manual states the same
+rule (`docs/editing-capabilities.md` §6.4: “A stream of only 8192 nibbles (half the
+data) is recognized as a v2.x dump”). All firmware refs in this section are against
+commit `2989d47`.
+
+#### 3.5.1 Detection rule and per-version lengths
+
+Message geometry, both directions — the user-initiated dump (`MIDUMP`) and the load
+(`MILOAD`) share framing, so a file saved from either side has exactly these lengths:
+
+| Measure | v2.x | v3 | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- | --- |
+| Header (5 bytes, before data) | `F0 07 <MP2> 4D 07` — identical in both | same | `src`+`doc` | `HDRDUMP`, `MB_SENDSUBS.A:418-420`; §3.1; doc §6.4 |
+| Data bytes (nibbles, high first) | 8192 | 16384 | `src`+`doc` | v3 dump loop, `MB_IOSUBS.A:104-118`; doc §6.4 |
+| Full message incl. EOX `F7` | 8198 (`5 + 8192 + 1`) | 16390 (`5 + 16384 + 1`) | `src`+`doc` | §3.1 byte numbering; doc §6.4 table |
+| Unpacked memory written on load | 4096 (`NVRAM`..`NVRAM+4095`) | 8192 (whole page `$2000`..$3FFF, §1.1) | `src`+`doc` | the length tests below; `MIDIBORD.A:405-408` |
+| Checksum inside the payload (`NVRCSUM`, §3.1) | absent — a v2.x image ends at its byte 4095, long before region offset 8114 | present (low then high) | `src`+`doc` | §3.2/§3.5.4; v2.x tail, §3.5.2 |
+
+The header carries **no** version marker: the load parser matches the template
+`MBSXHDR = $07,$00,$4D,$07` after SOX (`MB_IOSUBS.A:502`) with one special rule for
+byte 3 (unit ID/MP2) — `$00` in the message matches anything, otherwise it must equal
+the device’s own MP2 (`MB_IOSUBS.A:327-331`). Product ID `$4D` and the bulk command
+`$07` are the same in both versions, so no header byte distinguishes them. `src`
+
+How the firmware detects it (`MILOAD`, `MB_IOSUBS.A:156-203`). Data bytes are
+assembled into memory bytes — high nibble, then low (`MIMRGX7/8`,
+`MB_IOSUBS.A:342-350`) — and written from `NVRAM` upward, so v2.x and v3 content flow
+into the same region indistinguishably. At EOX the write pointer `U0` is tested:
+
+| U0 at EOX | Class | Device behavior | Tag | Refs |
+| --- | --- | --- | --- | --- |
+| `NVRAM+8192` (exactly 8192 bytes written) | v3.x load | `NVRCKSC` checksum: match → brief `"SU CC ES FUL"`; mismatch → `"CH SM BAD"` + factory-restore prompt (§3.2) | `src`+`doc` | `MB_IOSUBS.A:176-184`; doc §6.4 |
+| `NVRAM+4096` (exactly 4096 bytes) | **v2.x load** | brief `"SU CC ES FUL"`, then `U0` set to the image’s top page (`NVRAM+$F00`) and `NVRCVRT` called — the v2.x→v3 conversion prompt (§3.5.2) | `src`+`doc` | `MB_IOSUBS.A:188-193`; doc §6.4 |
+| any other value | matches neither — malformed (§3.5.4) | `"LO AD BAD"` (with ack), then the factory-restore prompt — a partial write of the region already happened, so restore is the recovery | `src`+`doc` | `MB_IOSUBS.A:189, 195-203` |
+
+The rule stated once: **count the data bytes between a matched dump header and EOX —
+exactly 16384 ⇒ v3; exactly 8192 ⇒ v2.x; anything else ⇒ invalid.** The firmware’s
+own comment says exactly this: `"IF THE LOAD WAS SUCCESSFUL (EXACTLY 4096 OR 8192
+BYTES LOADED)"` (`MB_IOSUBS.A:143`).
+
+A second, firmware-only recognition path exists at power-up (not a wire stream): if
+the v3 `"KMSI"` factory marker (`KMSIID`, §1.2) is missing (error 5, “trashed”) and
+the user declines the factory-restore prompt, the firmware re-runs its 4-byte pattern
+test (`NVRIDCK`, `MB_DIAGS.A:282`) against offset `$F98` (3992) of the assumed v2.x
+image base — `$3798` on long-logic boards, `$1798` on short — and if found offers the
+same `NVRCVRT` conversion (`MB_DIAGS.A:121-146`). It identifies a v2.x image left in
+memory by an EPROM upgrade; the app has no power-up phase, so this path is recorded
+for completeness only. `src`
