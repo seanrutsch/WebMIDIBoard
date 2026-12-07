@@ -2,7 +2,7 @@
 
 ## Steps
 
-Phase 0: - [x] 01 - [x] 02 - [x] 03 - [x] 04 - [x] 05 - [x] 06 - [x] 07 - [ ] 08 - [ ] 09 - [ ] 10
+Phase 0: - [x] 01 - [x] 02 - [x] 03 - [x] 04 - [x] 05 - [x] 06 - [x] 07 - [x] 08 - [ ] 09 - [ ] 10
          - [ ] 11 - [ ] 12 - [ ] 13 - [ ] 14 - [ ] 15
 Phase 1: - [ ] 16 - [ ] 17 - [ ] 18 - [ ] 19
 Phase 2: - [ ] 20 - [ ] 21 - [ ] 22 - [ ] 23 - [ ] 24 - [ ] 25 - [ ] 26 - [ ] 27 - [ ] 28 - [ ] 29
@@ -25,12 +25,14 @@ Phase 5: - [ ] 58 - [ ] 59 - [ ] 60 - [ ] 61 - [ ] 62 - [ ] 63
 - Step 04: none — docs only (`docs/memory-layout.md` §2.2 simple setup-parameter encodings P20/P21/P22/P30; no code interfaces).
 - Step 05: none — docs only (`docs/memory-layout.md` §2.3 MIDI-destination offset encodings; no code interfaces).
 - Step 07: none — docs only (`docs/memory-layout.md` §3 dump checksum `NVRCSUM`: 16-bit rotate-then-add algorithm, coverage, verification/failure behavior, regeneration points, worked examples; no code interfaces).
+- Step 08: none — docs only (`docs/memory-layout.md` §3.5 v2.x vs v3 dump detection: length-based rule, per-version lengths, structural differences, typed outcome; no code interfaces).
 
 ## Deviations
 
 - Step 01: the index template places section headings directly above content; blank lines were added so `markdownlint-cli2` passes (CI lints all Markdown).
 - Step 03: `docs/memory-layout.md`'s header said encodings/checksum/SysEx framing "are owned by plan steps 03–05" (pre-migration numbering); corrected to "steps 03–10 (§2, §3 and §4 below)".
 - Step 04: the step brief hinted P30's stored value is panel + 1; the firmware (`SVLS24`/`SVLG24`) implements stored = panel − 1. Firmware wins; documented in `docs/memory-layout.md` §2.2 discrepancy notes.
+- Step 08: the step brief says to append “Section 3.2”, but §3.1–§3.4 were already written by step 07, so the section was appended as §3.5.
 
 ## Open questions
 
