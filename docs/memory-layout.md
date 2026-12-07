@@ -31,7 +31,7 @@ SysEx framing are owned by plan steps 03–10 (§2, §3 and §4 below).
 | Legacy v2.x SysEx load path | 4096 bytes from `NVRAM`, converted in-firmware to v3.x | `src` | `MB_IOSUBS.A:MLOAD3:188` (refused by the app, step 01 decisions) |
 | Legacy cassette dump/reload | 8190 bytes from `NVRAM` (63 records × 130, up to `$3FFD`) | `src` | comment in `MB_STORAGE.A`; `MIDIBORD.A:CRECSIZ` (reference only) |
 | Factory marker `"KMSI"` (`KMSIID`) | written by factory restore (diag #9) | `src` | `MB_STORAGE.A:KMSIID`; `MB_DIAGS.A:RESTORC` (offset in §1.2) |
-| Checksum (`NVRCSUM`) | circular carry sum of all region bytes before it; algorithm is step 04 | `src` | `MB_STORAGE.A:NVRCSUM`; `MB_MISCSUBS.A:NVRCKSG` (offset in §1.2) |
+| Checksum (`NVRCSUM`) | circular carry sum of all region bytes before it; algorithm in §3.1 (step 07) | `src` | `MB_STORAGE.A:NVRCSUM`; `MB_MISCSUBS.A:NVRCKSG` (offset in §1.2) |
 | Unused tail (no firmware owner) | 76 bytes after the checksum; transmitted by SysEx, not covered by the checksum (`NVRCKG0` stops at `NVRCSUM`) | `src` | §1.2 arithmetic; `MB_MISCSUBS.A:NVRCKG0` |
 
 The firmware's `ENVRAM = $3FFD` is an exclusive end used by the assembler guard and the
@@ -211,6 +211,12 @@ Worked examples (absolute offsets):
   SysEx path transfers exactly 8192 bytes, so the doc's statement is correct for what
   the app will read/write; `ENVRAM` is a conservative firmware boundary. Both are
   recorded in §1.1; not a contradiction.
+- **A bad SysEx load shows `"CH SM BAD"`, not numeric `06 err`.** doc §6.4/§7 describe
+  a checksum-mismatched load as displaying `06 err`; the v3.0 firmware instead flashes
+  the text message `"CH SM BAD"` (`MCSMBAD`, `MB_DISPSUBS.A:496`) and then prompts a
+  factory restore (`RESTOR`). Numeric code `06` is displayed only by the power-up
+  self-test (`MB_DIAGS.A:149-153`). Same failure, same recovery — the manual is
+  paraphrasing; §3.2 follows the firmware.
 
 ## 2. Stored-vs-panel encodings (steps 03–06)
 
@@ -1409,3 +1415,214 @@ identity (panel = stored, both directions); they need no table.
 id appears exactly once in the consolidated tables (§2.4.26: Setup P1–P30; §2.4.27:
 Instrument P1–P48; §2.4.28: Master + list fields), and every non-identity class above
 has a round-trip table. Encoding sweep complete.
+
+## 3. Dump checksum (`NVRCSUM`) — step 07
+
+One 16-bit checksum, stored *inside* the region it protects, guards all
+battery-backed setup memory. It covers every used byte (§1.2: 8114 bytes,
+`$2000`..`$3FB1`) and sits at region offset 8114 (`NVRCSUM`,
+`$3FB2`–`$3FB3`). The firmware chose a rotate-then-add checksum over a CRC on
+purpose:
+
+> "FOR SPEED A CHECKSUM RATHER THAN A CRC IS USED. FOR RELIABLE DETECTION OF
+> TRANSPOSITION ERRORS AND TO MAKE $00 SIGNIFICANT, THE CHECKSUM REGISTER IS
+> ROTATED ONE BIT BEFORE EACH BYTE IS ADDED TO IT. THE CHECKSUM REGISTER IS
+> 16 BITS WIDE." — `MB_MATHSUBS.A:753-758`
+
+The same three routines double as the program-EPROM verifier (power-up error 1,
+`EPCKSMV`, `MB_DIAGS.A:197-218`) and the legacy cassette path
+(`MB_CASSETTE.A:408`); only `NVRCKG0`'s loop range defines what "the checksum"
+covers in NVRAM. All firmware refs are against commit `2989d47`.
+
+| Part | What it does | Firmware ref |
+| --- | --- | --- |
+| `CHKSUM` | 16-bit accumulator, scratch RAM (low byte at label `CHKSUM`) | `MB_STORAGE.A:79` |
+| `INICKSM` | zero the register (initial value `$0000`) | `MB_MATHSUBS.A:761-768` |
+| `ADDCKSM` | rotate register left one bit, then add the input byte (mod `$010000`) | `MB_MATHSUBS.A:771-800` |
+| `NVRCKG0` | range loop: every byte from `NVRAM` up to (not including) `NVRCSUM`, in address order | `MB_MISCSUBS.A:518-532` |
+| `NVRCKSG` | generate via `NVRCKG0`, then store at `NVRCSUM` (low byte first, via `MOVW`) | `MB_MISCSUBS.A:506-517` |
+| `NVRCKSC` | generate via `NVRCKG0`, then 16-bit compare against stored `NVRCSUM`; carry set = match | `MB_MISCSUBS.A:535-549` |
+| `NVRCSUM` | the two stored bytes, region offset 8114 (`$3FB2`–`$3FB3`), immediately after `KMSIID` | `MB_STORAGE.A:562-564` |
+
+### 3.1 Algorithm, coverage, and position in the dump
+
+All rows `src` except where noted.
+
+| Fact | Value | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- |
+| Width | 16 bits (two storage bytes) | `src` | "THE CHECKSUM REGISTER IS 16 BITS WIDE", `MB_MATHSUBS.A:758`; register declaration, 2 bytes, `MB_STORAGE.A:79` |
+| Initial value | `$0000` (both bytes zeroed) | `src` | `INICKSM`, `MB_MATHSUBS.A:761-768` (`STZ CHKSUM` / `STZ CHKSUM+1`) |
+| Per-byte step | rotate the 16-bit register left one bit, then add the input byte; carry out of bit 15 is discarded (sum mod `$010000`) | `src` | `ADDCKSM`, `MB_MATHSUBS.A:782-793`: `ASL A` / `ROL A` / `ROL CHKSUM+1` = 16-bit rotate-left; `AD DIVTEMP` + `BCC / INC CHKSUM+1` = byte add with carry |
+| Bytes covered | all 8114 bytes from `NVRAM` (`$2000`) up to (not including) `NVRCSUM`, in ascending address order — every used byte of §1.2 (bin banks, master params, 99 setups, both MIDI-list groups, both instrument groups, `KMSIID`). The 76-byte unused tail after the checksum is **not** covered | `src`+`doc` | loop and bounds, `MB_MISCSUBS.A:518-532` (`LDA (U0),Y; JSR ADDCKSM`, done when the pointer reaches `NVRCSUM`); sizes §1.2; tail row §1.1 |
+| Nibble packing | computed over the *unpacked* memory bytes, before nibble packing. On the wire each byte becomes two MIDI data bytes, high nibble first (`SENDNBB`); the checksum's own 2 bytes ride along as ordinary data bytes — there is no separate framing for them | `src`+`doc` | `MB_SENDSUBS.A:404-416`; doc §6.4 ("A checksum is embedded in the data") |
+| Position in the dump | region bytes 8114 (low) / 8115 (high) at `$3FB2`/`$3FB3` → wire data bytes 16229–16232 (1-based within the 16384 data bytes, high nibble of each byte first) → absolute message bytes 16234–16237 of the 16390-byte stream. The uncovered tail follows (absolute bytes 16238–16389). Dump header: `F0 07 <MP2> 4D 07` (firmware placeholder `$FE` substituted with the current MP2 by `SENDHDR`) | `src`+`doc` | dump loop/bounds, `MB_IOSUBS.A:94-130`; header `HDRDUMP .BYTE $F0,$07,$FE,$4D,$07,$FF`, `MB_SENDSUBS.A:417-440`; byte numbering per doc §6.4 |
+
+Pseudo-code — a transcription of `NVRCKSG` = `INICKSM` + `NVRCKG0` + store:
+
+```text
+cs ← 0x0000                          ; INICKSM          (MB_MATHSUBS.A:761-768)
+for b in region[0 .. 8113]:          ; NVRCKG0 loop     (MB_MISCSUBS.A:518-532),
+    cs ← rotl16(cs)                  ;   addresses $2000 .. just before NVRCSUM
+    cs ← (cs + b) mod 2^16           ;   ADDCKSM per byte (MB_MATHSUBS.A:782-793)
+region[8114] ← cs & 0xFF             ; NVRCKSG: MOVW CHKSUM, NVRCSUM
+region[8115] ← cs >> 8               ;   low byte first (MB_MISCSUBS.A:514-516)
+```
+
+where `rotl16(x) = ((x << 1) | (x >> 15)) & 0xFFFF` — the old bit 15 wraps to
+bit 0 and the low byte's old MSB enters bit 8, so every register position
+(including bytes that read `$00`) affects the result. The `ADDCKSM` comment
+(`MB_MATHSUBS.A:771-780`) is explicit about detection strength: it will
+generally signal an error if two bytes are swapped, or a 1 is picked up in one
+byte and dropped in the same bit position of another.
+
+The checksum is a property of the *whole* region: there are no per-record or
+per-page checksums. An app verifying a received 8192-byte dump runs the same
+loop over bytes 0–8113 and compares the 16-bit result against bytes
+8114–8115 (low byte first).
+
+### 3.2 Verification and failure behavior
+
+Verification is `NVRCKSC` (`MB_MISCSUBS.A:535-549`): regenerate via `NVRCKG0`, then
+a 16-bit compare of the generated checksum against the stored `NVRCSUM`
+(`CMPW`); it returns **carry set = match, carry clear = mismatch**. The v3.0
+firmware invokes it in two live places (plus the legacy cassette path):
+
+| Trigger | Preconditions / trigger point | On match | On mismatch — the "06-err" equivalent | Tag | Refs |
+| --- | --- | --- | --- | --- | --- |
+| Power-up self-test | runs only if the `"KMSI"` factory marker (`KMSIID`, §1.2) matches first — a wholly trashed region fails that earlier ID check with error 5 | self-test continues | display **error `06`** (`DISERR`), user acknowledges, then prompt `"rE ST or E?"` (`RESTOR`) | `src`+`doc` | `MB_INIT.A:31` (`PUDIAGS`) → `HWTEST5`, `HWTST5A`, `MB_DIAGS.A:120-154`; code 6 = "Setup memory checksum error", doc §7 |
+| Bulk SysEx load (user-initiated `MIDI LOAD`) | after the complete message, if exactly 8192 bytes were written (`U0 = NVRAM + 8192`) | flash `"SU CC ES SFUL"` (acknowledged) | flash **`"CH SM BAD"`** with acknowledge; on acknowledge → `RESTOR` (factory-restore prompt) | `src`+`doc` | `MILOAD`, `MB_IOSUBS.A:156-203`; message `MCSMBAD`, `MB_DISPSUBS.A:496` |
+| Legacy cassette reload (out of scope) | after a complete 8190-byte cassette load | — | `"CH SM BAD"` (reference only; the app has no cassette) | `src` | `MB_CASSETTE.A:408` |
+
+Behavior notes for the app UI:
+
+- The manual's phrasing (doc §6.4/§7: a load with a bad checksum "displays `06
+  err`") is the manual's shorthand for this same fail-and-restore sequence; the v3.0
+  firmware shows a text message, not numeric code 6 — logged in §1.7. Either way the
+  *recovery* is the same: the factory-restore prompt below.
+- `RESTOR` (`MB_DIAGS.A:1076-1165`) is the single recovery path for every checksum
+  failure: answer NO → `"CA nc EL LEd"`, the board boots with the corrupt data as-is;
+  answer YES → Memory Protect must be off (else `"Pr ot Ec tEd"` and re-prompt) →
+  NVRAM read/write test (a failure shows error 7 but the restore proceeds anyway) →
+  factory banks / master params / setups / instruments / MIDI lists copied from ROM
+  → `"KMSI"` marker written (`RESTORC`) → `NVRCKSG` recomputes and stores a fresh
+  checksum. Factory restore therefore always leaves the region with a valid checksum.
+- Because the unused 76-byte tail is outside the covered range, damage confined to it
+  passes every check above silently; any corrupted *used* byte fails (the rotation
+  makes `$00` bytes significant, and the `ADDCKSM` comment claims reliable detection
+  of transposition errors). An app should treat a checksum match as necessary, not
+  sufficient: it must also validate the decoded records.
+
+### 3.3 Regeneration on write (why Setup-memory writes ack slowly)
+
+The stored `NVRCSUM` is stale after any covered byte changes, so the firmware
+recomputes it (`NVRCKSG`) on every memory-changing path:
+
+| Change path | Recompute point | Tag | Refs |
+| --- | --- | --- | --- |
+| Instrument / Setup / Master save, item add / delete (edit mode) | after the write loops complete | `src` | `MB_EDIT.A:386, 609, 647, 696, 926, 1218, 1430, 1543` |
+| Immediate-access save (PLAY-mode quick edit) | after the parameter write | `src` | `MB_IMMEDACC.A:323` |
+| Arpeggiator note-list capture | after the list record is written | `src` | `MB_ARPPEG.A:1724` |
+| Write-Memory SysEx edit message (`$05`) | only when the written address range touches `$20xx`–`$3Fxx`: `MIMERGE` clears a recompute flag on the header (`STZ U3`) and sets it for addresses inside the NVRAM window (`DEC U3` → `$FF`); at EOX it recomputes *then* sends the ACK | `src`+`doc` | flag: `MB_IOSUBS.A:409, 418`; EOX recompute + ACK: `MB_IOSUBS.A:444-448`; the ~0.2 s Setup-memory ack delay, doc §6.4 |
+| v2.x→v3 conversion; factory restore | at the end of each, after `KMSIID` is written | `src` | `MB_DIAGS.A:1163, 1448` |
+
+A Write-Memory message targeting only operational (non-NVRAM) memory therefore
+leaves `NVRCSUM` untouched and acks immediately — the checksum work happens only
+when a covered byte actually changed. (SysEx framing itself is step 09; the
+address-window rule here is what §3.1's coverage depends on.)
+
+### 3.4 Worked examples
+
+Two inputs — a tiny synthetic one and the full factory Setup #1 record — run
+through `INICKSM`/`ADDCKSM`, with every intermediate register value. Both feed
+the §3.1 loop (`cs ← $0000`; per byte: `cs ← rotl16(cs)`, then
+`cs ← (cs + b) mod 2^16`) over an *isolated* block, i.e. as if `NVRCKG0` were
+pointed at that block (`src`: the loop and order are `MB_MISCSUBS.A:518-532`,
+`MB_MATHSUBS.A:761-800`). Because the register is rotated before each add, a
+block's checksum depends on where in the region it sits — an isolated block is
+therefore a demonstration of the loop, not a slice of the full-region value.
+An implementer applying the §3.1 pseudo-code to exactly these bytes reproduces
+every row below by hand.
+
+#### 3.4.1 Tiny input: ten `$FF` bytes (synthetic) — tag `src`
+
+The register grows by a factor of two plus `$FF` each step (so its high bits
+stay live); in the final two steps bit 15 of the register is set *before* the
+rotate, so old bit 15 wraps to bit 0 — `$FE01` rotates to `$FC03`, not
+`$FC02`. `src`
+
+| Step | Input byte | `rotl16(cs)` (rotate first) | `cs` after add |
+| --- | --- | --- | --- |
+| 1 | `$FF` | `$0000` | `$00FF` |
+| 2 | `$FF` | `$01FE` | `$02FD` |
+| 3 | `$FF` | `$05FA` | `$06F9` |
+| 4 | `$FF` | `$0DF2` | `$0EF1` |
+| 5 | `$FF` | `$1DE2` | `$1EE1` |
+| 6 | `$FF` | `$3DC2` | `$3EC1` |
+| 7 | `$FF` | `$7D82` | `$7E81` |
+| 8 | `$FF` | `$FD02` | `$FE01` |
+| 9 | `$FF` | `$FC03` (bit-15 wrap) | `$FD02` |
+| 10 | `$FF` | `$FA05` (bit-15 wrap) | `$FB04` |
+
+Result: `cs = $FB04`; stored low byte first → `$04` then `$FB`
+(`NVRCKSG`, `MB_MISCSUBS.A:514-516`). Contrast: a plain 16-bit sum without
+rotation would be `10 × $FF = $09F6` ≠ `$FB04` — the rotation is what makes
+*bit position* (not just byte value) significant, per the `ADDCKSM` comment
+(`MB_MATHSUBS.A:753-758`). `src`
+
+#### 3.4.2 Record-sized block: factory Setup #1 (18 bytes) — tags `src`
+
+Byte values are the first record of `FASETUP`, `MB_SETUPS.A:34-45` (`src`) —
+the factory Setup #1 that `RESTOR` copies to `$2020..$202F`, region bytes
+32–49 (offsets per §1.6). Field names/offsets are §1.5.
+
+| Offset | Byte | Field (§1.5) | Contents (firmware comment, `MB_SETUPS.A:34-45`) |
+| --- | --- | --- | --- |
+| +0 | `$01` | `SINSTRS[0]` | first instrument = 1 |
+| +1..+7 | `$00` × 7 | `SINSTRS[1..7]` | remaining instrument slots null |
+| +8 | `$1B` (27) | `SLOSPLT` | left split C3 = 48 − 21 |
+| +9 | `$3F` (63) | `SHISPLT` | right split C6 = 84 − 21 |
+| +10 | `$00` | `SATKREL` | attack, release (both off) |
+| +11 | `$00` | `STOUPRS` | touch, pressure sens (both off) |
+| +12 | `$20` | `SNSSRTG` | note-shift sign / limit opt / retrigger |
+| +13 | `$0C` | `SNSAGAS` | gliss, play order, shift magnitude |
+| +14 | `$C0` | `SREGLCM` | latch controller, mode, region |
+| +15 | `$00` | `SATEMPO` | tempo source/rate off (slider A) |
+| +16 | `$27` | `SDURVEL` | velocity source, duration (as played) |
+| +17 | `$0C` (12) | `SSHFLMT` | shift limit = 1 octave |
+
+| Step (offset) | Input byte | `rotl16(cs)` | `cs` after add |
+| --- | --- | --- | --- |
+| +0 | `$01` | `$0000` | `$0001` |
+| +1..+7 | `$00` × 7 | doubles each step: `$0002`, `$0004`, …, `$0080` | `$0002`, `$0004`, `$0008`, `$0010`, `$0020`, `$0040`, `$0080` |
+| +8 | `$1B` | `$0100` | `$011B` |
+| +9 | `$3F` | `$0236` | `$0275` |
+| +10 | `$00` | `$04EA` | `$04EA` |
+| +11 | `$00` | `$09D4` | `$09D4` |
+| +12 | `$20` | `$13A8` | `$13C8` |
+| +13 | `$0C` | `$2790` | `$279C` |
+| +14 | `$C0` | `$4F38` | `$4FF8` |
+| +15 | `$00` | `$9FF0` (bit 13) | `$9FF0` |
+| +16 | `$27` | `$3FE1` (bit-15 wrap of `$9FF0`) | `$4008` (carry out of low byte) |
+| +17 | `$0C` | `$8010` | `$801C` |
+
+Result: `cs = $801C`; stored low byte first → `$1C` then `$80`. Two features
+worth noting, both `src`:
+
+- Bytes +1..+7 are all `$00`, yet the register walks `$0002 → $0080` — the
+  rotate makes zero bytes significant (the `"TO MAKE $00 SIGNIFICANT"`
+  rationale, `MB_MATHSUBS.A:753-758`).
+- Step +16 exercises both of the loop's carry paths at once: old bit 15
+  wrapping to bit 0 in the rotate, *and* a carry out of the low byte when
+  `$27` is added (`$3FE1 + $27 = $4008`).
+
+Caveat: in the real full-region checksum this record would start from whatever
+register value bytes 0–31 produced, so `$801C` is **not** Setup #1's
+contribution to the 8114-byte value — it is what `NVRCKG0` would yield for a
+region consisting of exactly this record. In an actual dump the same 18 bytes
+appear as wire data bytes 65–100 (two MIDI bytes per region byte, high nibble
+first — §3.1), riding along as ordinary data with no per-record framing; the
+*only* checksum in the message is the single `NVRCSUM` over all 8114 bytes.
+
+**Acceptance (step 07).** §3.1 states the algorithm in full; these examples
+agree with it row for row, so an implementer can compute and verify the
+dump checksum from this section alone.

@@ -2,7 +2,7 @@
 
 ## Steps
 
-Phase 0: - [x] 01 - [x] 02 - [x] 03 - [x] 04 - [x] 05 - [x] 06 - [ ] 07 - [ ] 08 - [ ] 09 - [ ] 10
+Phase 0: - [x] 01 - [x] 02 - [x] 03 - [x] 04 - [x] 05 - [x] 06 - [x] 07 - [ ] 08 - [ ] 09 - [ ] 10
          - [ ] 11 - [ ] 12 - [ ] 13 - [ ] 14 - [ ] 15
 Phase 1: - [ ] 16 - [ ] 17 - [ ] 18 - [ ] 19
 Phase 2: - [ ] 20 - [ ] 21 - [ ] 22 - [ ] 23 - [ ] 24 - [ ] 25 - [ ] 26 - [ ] 27 - [ ] 28 - [ ] 29
@@ -24,6 +24,7 @@ Phase 5: - [ ] 58 - [ ] 59 - [ ] 60 - [ ] 61 - [ ] 62 - [ ] 63
 - Step 03: none — docs only (`docs/memory-layout.md` §2.1 tempo (P26) encoding; no code interfaces).
 - Step 04: none — docs only (`docs/memory-layout.md` §2.2 simple setup-parameter encodings P20/P21/P22/P30; no code interfaces).
 - Step 05: none — docs only (`docs/memory-layout.md` §2.3 MIDI-destination offset encodings; no code interfaces).
+- Step 07: none — docs only (`docs/memory-layout.md` §3 dump checksum `NVRCSUM`: 16-bit rotate-then-add algorithm, coverage, verification/failure behavior, regeneration points, worked examples; no code interfaces).
 
 ## Deviations
 
