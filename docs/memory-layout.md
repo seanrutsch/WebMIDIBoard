@@ -1770,3 +1770,237 @@ every length class: exactly 16384 data bytes ⇒ v3 (parse), exactly 8192 ⇒ v2
 (recognized, refused per plan decision), anything else or odd ⇒ malformed (refused);
 the structural differences (§3.5.2) and the v2.x image layout are pinned to
 line-precise `src` refs.
+
+## 4. SysEx wire protocol (steps 09–10)
+
+Byte-level map of the MIDI messages exchanged between a computer and the
+MIDIBoard, derived from the v3.0 firmware source (commit `2989d47`) and the
+manual's Appendix 2 as reproduced in `docs/editing-capabilities.md` §6.4
+("Verified"). Device-side facts are tagged `src`, manual-only claims `doc`;
+firmware beats docs, and discrepancies are logged where found (§4.1.5).
+
+### 4.1 Header and message layouts (step 09)
+
+This step documents the common header, the three Setup-memory edit message
+families (Read `06`, Write `05`, Acknowledge `7F`), and the error-reply
+behavior — each with a hex example. The bulk Setup-memory dump/load message,
+and the full addressing rules and limits, belong to step 10.
+
+### 4.1.1 Common header (both directions)
+
+Every MIDIBoard SysEx message, in both directions, has the same five-byte
+header before its data bytes:
+
+| Byte | Name | Value | Tag | Firmware ref (commit `2989d47`) / doc ref |
+| --- | --- | --- | --- | --- |
+| 1 | Start of Exclusive (SOX) | `$F0` fixed | `src`+`doc` | all send header tables, `MB_SENDSUBS.A:439-442`; receive SOX branch `MB_IOSUBS.A:258, 286`; doc §6.4 |
+| 2 | Manufacturer ID (Kurzweil) | `$07` fixed | `src`+`doc` | receive test `MB_IOSUBS.A:369-371`; send tables; doc §6.4 |
+| 3 | Unit ID = Master Parameter 2 (`MSYSXID`) | `$00`–`$7F`; matching rules below | `src`+`doc` | receive match `MB_IOSUBS.A:374-381`; send substitution `$FE`→`SYSEXID`, `MB_SENDSUBS.A:428-437`; doc §6.4 |
+| 4 | Product ID (MIDIBoard) | `$4D` fixed | `src`+`doc` | receive test `MB_IOSUBS.A:387-390`; send tables; doc §6.4 |
+| 5 | Message type | `07` bulk dump (step 10) · `06` Read · `05` Write · `7F` Ack | `src`+`doc` | dispatch `MB_IOSUBS.A:419-423`; send tables; doc §6.4 |
+| 6… | Data (family-specific) | see §4.1.2–§4.1.5 | — | per family |
+| last | End of Exclusive (EOX) | `$F7` | `src`+`doc` | every send table; receive EOX branch `MB_IOSUBS.A:312-313`; doc §6.4 |
+
+**Unit-ID (byte 3) matching.** Outgoing messages substitute the device's
+*current* Master Parameter 2 for a `$FE` placeholder in the header table
+(`SENDHDR`, `MB_SENDSUBS.A:428-437`); `SYSEXID` is a working copy of
+`MSYSXID` loaded at power-up (`MB_INIT.A:102`) and saved by the MP edit flow
+(`MB_EDIT.A:1542`); factory default is `$00` (`MB_SETUPS.A:23`). An *incoming*
+message matches when **any** of: its ID byte is `$00` (matches any unit), it
+equals the device's current MP2, or the device's MP2 is `$00` (device listens
+to any unit) — `MB_IOSUBS.A:374-381`. Doc §6.4 states the same rule for the
+bulk dump ("a zero on either side matches anything").
+
+**Hex example** — header with device MP2 = `$32`, Read Memory command:
+`F0 07 32 4D 06`. The same message addressed to any unit:
+`F0 07 00 4D 06`. (Full messages in §4.1.2–§4.1.4.)
+
+**Device-side receive gates.** Two firmware conditions apply before any of
+these messages is acted on:
+
+| Gate | Behavior | Tag | Firmware ref (commit `2989d47`) / doc ref |
+| --- | --- | --- | --- |
+| MIDI IN (merge) flag ON | **OFF after power-up** — with it off, received bytes (all SysEx data included) are discarded and never queued | `src`+`doc` | flag bit 7 of `MIDI_IN`, `MB_STORAGE.A:300`; cleared at init, `MB_INIT.A:77`; receive branch, `MB_IOSUBS.A:708-734`. Doc §6.4's "MIDI MERGE on" is this flag — the firmware comment names it "MIDI IN (MERGE)" |
+| Byte gap ≤ `MAXWAIT` seconds while a message is in flight | If the next SysEx byte does not arrive within 30 s (v3.01; v3.0 used 5), the device briefly displays "Sy Ec t IME" and re-initializes its receiver; a half-received message then simply ends, with no completion action (no Ack, no checksum recalc) | `src` | `MAXWAIT = 30`, `MIDIBORD.A:274`; timeout path, `MB_IOSUBS.A:301-305`; message string, `MB_DISPSUBS.A:498` |
+
+**Receive state machine (edit messages).** Recognition of an edit message is
+a byte-at-a-time match against the header; the firmware calls it `MESTATE`
+(`MB_IOSUBS.A:228-245`, 366-390):
+
+| State | Expects (byte just received) | On mismatch |
+| --- | --- | --- |
+| 0 | `$07` (Kurzweil ID) | → 255: merge-through, no reply |
+| 1 | unit ID — matches per the rules above | → 255 |
+| 2 | `$4D` (product ID) | → 255 |
+| 3 | command code (`$06`/`$05`; anything else fails) | → 255 |
+| 4–7 | address nibbles, first received = most significant (high byte, then low) | — |
+| 8 | address complete: copied to the memory pointer; high byte `$20`–`$3F` is re-mapped onto the NVRAM base (identity on the shipped long board, `$2000`), and a checksum-recalc flag is set for that range | — |
+| 9–11 | count nibbles, same order (16-bit) → state 12 on the last; a count of 0 skips data processing | — |
+| 12/13 | alternating high/low *data* nibbles (Write only); each completed byte is stored at once | — |
+| 128 | write data complete — waiting for EOX; on EOX: recalc checksum if flagged, then send Ack | — |
+| 129 | read complete — waiting for EOX; on EOX: send the Write-framed reply (§4.1.2) | — |
+| 255 | match failed earlier; remaining bytes of the message are only re-sent (merged) on MIDI Out — **no response of any kind** | — |
+
+States 128/129 are the only two that produce a reply on EOX
+(`MIMRGYZ`, `MB_IOSUBS.A:486-490`).
+
+### 4.1.2 Read Memory (`06`) — computer → device, answered as a Write
+
+**Request layout (fixed 14 bytes):** the five-byte header (§4.1.1) with
+message type `06`, then eight data nibbles, then EOX:
+
+| Bytes | Name | Value | Tag | Firmware ref (commit `2989d47`) / doc ref |
+| --- | --- | --- | --- | --- |
+| 1–5 | header, type `06` (Read Memory) | `F0 07 <ID> 4D 06` — ID matches per §4.1.1 | `src`+`doc` | dispatch on `$06`, `MB_IOSUBS.A:419-423`; doc §6.4 |
+| 6–7 | address, high byte (2 nibbles) — first received = most significant | `$00`–`$FF`, any 16-bit value accepted (no range check) | `src`+`doc` | nibble shift-in, `MB_IOSUBS.A:395-410`; doc §6.4 address table |
+| 8–9 | address, low byte (2 nibbles) | as above; high-byte re-mapping per §4.1.1 (identity on the shipped board) | `src`+`doc` | re-map, `MB_IOSUBS.A:407-418`; doc §6.4 |
+| 10–11 | byte count, high (2 nibbles) — 16-bit | number of bytes to return | `src`+`doc` | count complete → state 12, `MB_IOSUBS.A:407-418`; doc §6.4 |
+| 12–13 | byte count, low (2 nibbles) | as above; `0` skips the reply data entirely | `src`+`doc` | zero-count branch, `MB_IOSUBS.A:462-464`; doc §6.4 |
+| 14 | EOX | `$F7` — the reply is not started until this arrives | `src`+`doc` | EOX dispatch, `MB_IOSUBS.A:312-313`, 486-490 |
+
+**Hex example** — read one byte, MP2 at `$201F`, device MP2 = `$32`:
+
+`F0 07 32 4D 06 20 1F 00 01 F7`
+
+**The reply is framed as a Write Memory message.** On EOX the device sends
+the `HDRWMEM` header — `$F0 $07 <MP2> $4D $05` (`MB_SENDSUBS.A:441`; `$FE`
+substituted per §4.1.1) — then echoes the address and count exactly as
+received (8 nibbles from `U0`, i.e. *not* re-mapped —
+`MB_IOSUBS.A:458-462`), then each requested memory byte as two MIDI data
+nibbles, **high nibble first** (`SENDNBB`, `MB_SENDSUBS.A:410-416`), and
+finally `$F7`. Doc §6.4 states the same ("device answers a read request with
+a Write Memory message").
+
+**Hex example of the reply** to the read above (stored value `$32`):
+
+`F0 07 32 4D 05 20 1F 00 01 32 F7`
+
+A count of `0` produces just the header plus the echoed address/count nibbles
+and `$F7`, with no data (`MB_IOSUBS.A:462-464`).
+
+**Reply pacing.** While sending a long read reply the device refreshes its
+display every two payload bytes and makes the MIDI-IN LED follow an 8 Hz
+blink (`MB_IOSUBS.A:465-481`) — the stream goes out at roughly 85% of MIDI
+baud, not full speed. `src`
+
+**No bounds check.** The device will happily read any 16-bit address
+requested; only `$20xx`–`$3Fxx` is remapped (identity on the shipped board),
+everything else is read from verbatim. Doc §6.4's warning ("do not write or
+read outside the Setup-memory range — can crash the device") applies. `doc`+`src`
+
+### 4.1.3 Write Memory (`05`) — computer → device, and the frame of a read reply
+
+**Request layout (14 + 2N bytes, N = count):** the same header with type
+`05`, address + count nibbles as in §4.1.2, then two data nibbles per byte
+(high first), then EOX:
+
+| Bytes | Name | Value | Tag | Firmware ref (commit `2989d47`) / doc ref |
+| --- | --- | --- | --- | --- |
+| 1–5 | header, type `05` (Write Memory) | `F0 07 <ID> 4D 05` — ID matches per §4.1.1 | `src`+`doc` | dispatch on `$05`, `MB_IOSUBS.A:419-423`; doc §6.4 |
+| 6–13 | address (8 nibbles) + count (8 nibbles), high first | as §4.1.2; address auto-increments per stored byte, count decrements | `src`+`doc` | nibble merge-in and store, `MB_IOSUBS.A:431-440`; doc §6.4 |
+| 14 … 13+2N | data — one byte per two nibbles, **high nibble first**; each completed byte is stored immediately at the current address | any values; count = `0` skips all data | `src`+`doc` | high nibble to upper byte, low OR'd in and stored `(U1)`, `MB_IOSUBS.A:431-440`; zero-count skip, 425-430; doc §6.4 |
+| last | EOX | `$F7` — triggers checksum recalc (if the address was in `$20xx`–`$3Fxx`) and then the Ack | `src`+`doc` | EOX handler, `MB_IOSUBS.A:443-450`; doc §6.4 |
+
+**Hex example 1** — set MP2 (`$201F`) to `$7E`, device MP2 = `$32`:
+
+`F0 07 32 4D 05 20 1F 00 01 7E F7` → device answers with the Ack (§4.1.4).
+
+**Hex example 2** — unit ID `$00` (matches any); write Setup #1's first three
+item-reference bytes to `$2020`–`$2022` (data bytes `$F0`, `$01`, `$02` —
+item types per §1.4):
+
+`F0 07 00 4D 05 20 20 00 03 F0 01 02 F7`
+
+**Completion behavior.** On EOX the device: (a) recomputes and stores the
+Setup-memory region checksum if the address high byte was `$20`–`$3F`
+(`NVRCKSG`, `MB_MISCSUBS.A:506-514` — its comment states it "assumes that the
+non-vol RAM write-protect is off"); (b) sends the complete Ack via `SENDHDR`
+(`MB_IOSUBS.A:443-450`). A zero-count write likewise gets checksum recalc (if
+in the setup range) and an Ack. Doc §6.4 gives the timing as "about 0.2 s
+after a write into Setup memory (checksum recalc), immediate otherwise".
+Mechanism `src`; the 0.2 s figure `doc`.
+
+**Truncation corner cases (app implications).** If the host sends EOX before
+the count is consumed, the partially stored bytes remain written but no
+checksum is recalculated and **no Ack** is sent (MESTATE still in data-receive
+→ `MB_IOSUBS.A:486-490` falls through). If the host simply stops mid-data
+without EOX, the `MAXWAIT` timeout (§4.1.1) fires: no Ack, receiver reset,
+and — for a write whose count *had* completed but EOX never came — the
+message ends without completion action. A host should therefore treat a write
+as done only on receipt of the Ack, and verify by re-reading (§4.1.5). `src`
+
+### 4.1.4 Acknowledge (`7F`) — device → computer
+
+The complete Ack is a single six-byte header table with no payload
+(`HDRACK`, `MB_SENDSUBS.A:442`):
+
+| Bytes | Value | Tag | Firmware ref (commit `2989d47`) / doc ref |
+| --- | --- | --- | --- |
+| 1–6 | `F0 07 <MP2> 4D 7F F7` — unit ID = current MP2 (`$FE` substituted) | `src`+`doc` | `MB_SENDSUBS.A:439-442`; sent on write EOX, `MB_IOSUBS.A:443-450`; doc §6.4 |
+
+**Hex example** (device MP2 = `$32`): `F0 07 32 4D 7F F7`.
+
+- The Ack is the *only* reply to a Write Memory; a Read Memory is answered
+  with the Write-framed message of §4.1.2 instead (never an Ack). `src`
+- Timing: doc §6.4 — about 0.2 s after a write into Setup memory (checksum
+  recalc), immediate for other locations (§4.1.3). `doc` (mechanism `src`)
+- There is **no negative Ack** and no other use of `$7F`: a failed or
+  unrecognized message gets silence, not an error (§4.1.5). `src`
+
+**Loopback caveat.** Every SysEx byte the device receives is also re-sent on
+its own MIDI Out (merged into the output stream, `MDOBYTM`,
+`MB_IOSUBS.A:309-312`). A host that shares the Out port will see its own
+writes and reads echoed back; genuine device-initiated replies are only the
+Ack (`7F`) and Write-framed read replies, distinguishable by message type. `src`
+
+### 4.1.5 Error replies — including 40 (Memory Protect)
+
+**Wire level: no error message exists.** For edit messages, a header byte
+that fails the match or an unknown command code puts the state machine in
+state 255 — the rest of the message is merely merged/re-sent on MIDI Out, and
+the device sends nothing in reply (`MB_IOSUBS.A:382-383`, 419-423). The only
+observable write failure over SysEx is *no Ack within a timeout*. `src`
+
+**Error 40 (Memory Protect ON) is a panel-display error.** Every
+panel-initiated memory write calls `RAMPROT` first (`MB_MISCSUBS.A:35-48`),
+which tests the 6522 PB7 protect line; if set it displays `40` + "err"
+(`ERRORD`, `MB_DISPSUBS.A:785`) and waits for SHFT-CANC, then re-tests —
+the pending change applies only if the user flipped the switch off in the
+meantime. Call sites cover all panel save paths: `MB_EDIT.A:377, 597, 622,
+684, 911, 1209` and `MB_IMMEDACC.A:319, 338`. `src`; the manual's §6.2
+"40 err on attempt … with Protect OFF + SHFT-CANC the pending change applies,
+otherwise it's discarded" agrees. `doc`
+
+**The SysEx Write path has no protect check.** The external-editor write
+handler (`MIMERGE`/`MIMRGX…`, `MB_IOSUBS.A:247-500`) contains no `RAMPROT`
+call — v3.01 firmware does not software-gate externally-initiated writes and
+would send an Ack unconditionally. Whether a write to protected memory is
+*physically* committed depends on how the switch is wired to the SRAM, which
+is not visible from the 6502 source; the manual's "the physical switch gates
+*all* writes" is a `doc` claim, verified in source only for panel paths.
+
+**Discrepancy:** doc `docs/editing-capabilities.md` §6.2 tells the web app to
+react "if a device write fails with `40 err`" — no such failure message
+exists on the SysEx wire, and panel display text is not readable over MIDI.
+The web app's real protection must be reactive in a different sense: treat a
+write as successful only when the Ack arrives **and** a follow-up read-back
+matches (plus an optional client-side "protect" gate). §6.2 was corrected in a
+separate commit accordingly (step-09 source-doc fix; see plan-status.md).
+
+**Bulk-dump load errors (panel display only).** The reload path reports on
+the panel, never on the wire: bad checksum → `"CH SM    bAd"` + a restore
+prompt, wrong length → `"Lo Ad    bAd"`, byte-gap timeout → `"Sy Ec t IME"`
+(`MB_DISPSUBS.A:495-498`; entry protect check `MB_IOSUBS.A:160`); success shows
+`"SU CC ES FUL"`. The load entry *does* call `RAMPROT` — a protected unit
+declines a dump reload with the 40 flow before storing anything. `src`
+
+**Summary of message sizes.** Read request: fixed 14 bytes; its reply:
+`13 + 2N` (5 header + 8 address/count + 2N data + EOX). Write: `14 + 2N`.
+Ack: fixed 6. Bulk dump (step 10): header `F0 07 <MP2> 4D 07` + data + EOX.
+
+**Acceptance (step 09).** The common header and all four message families
+(Read, Write, Ack, error-reply) have byte layouts with hex examples; every
+fact is tagged `src`/`doc` against commit `2989d47` or doc §6.2/§6.4; the one
+firmware-vs-manual discrepancy found (protect gating of SysEx writes / 40 err
+over the wire) is logged above and corrected in §6.2; bulk-dump payload layout
+and the full addressing rules are deferred to step 10 as specified.
