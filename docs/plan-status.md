@@ -2,7 +2,7 @@
 
 ## Steps
 
-Phase 0: - [x] 01 - [x] 02 - [x] 03 - [x] 04 - [x] 05 - [x] 06 - [x] 07 - [x] 08 - [ ] 09 - [ ] 10
+Phase 0: - [x] 01 - [x] 02 - [x] 03 - [x] 04 - [x] 05 - [x] 06 - [x] 07 - [x] 08 - [x] 09 - [ ] 10
          - [ ] 11 - [ ] 12 - [ ] 13 - [ ] 14 - [ ] 15
 Phase 1: - [ ] 16 - [ ] 17 - [ ] 18 - [ ] 19
 Phase 2: - [ ] 20 - [ ] 21 - [ ] 22 - [ ] 23 - [ ] 24 - [ ] 25 - [ ] 26 - [ ] 27 - [ ] 28 - [ ] 29
@@ -26,6 +26,7 @@ Phase 5: - [ ] 58 - [ ] 59 - [ ] 60 - [ ] 61 - [ ] 62 - [ ] 63
 - Step 05: none — docs only (`docs/memory-layout.md` §2.3 MIDI-destination offset encodings; no code interfaces).
 - Step 07: none — docs only (`docs/memory-layout.md` §3 dump checksum `NVRCSUM`: 16-bit rotate-then-add algorithm, coverage, verification/failure behavior, regeneration points, worked examples; no code interfaces).
 - Step 08: none — docs only (`docs/memory-layout.md` §3.5 v2.x vs v3 dump detection: length-based rule, per-version lengths, structural differences, typed outcome; no code interfaces).
+- Step 09: none — docs only (`docs/memory-layout.md` §4.1 SysEx header and message layouts: common 5-byte header with unit-ID/MP2 matching, Read `06` / Write `05` data layouts, complete 6-byte Ack `7F`, error-reply behavior incl. 40 protect (panel-only), device-side receive gates; no code interfaces).
 
 ## Deviations
 
@@ -36,4 +37,4 @@ Phase 5: - [ ] 58 - [ ] 59 - [ ] 60 - [ ] 61 - [ ] 62 - [ ] 63
 
 ## Open questions
 
-(none yet)
+- Step 09: what does the physical write-protect switch do to **SysEx-initiated** writes? v3.01 firmware has no `RAMPROT` check in the SysEx Write-Memory path (it would Ack unconditionally) and the SRAM protect-pin wiring is not visible from the 6502 source, so a protected unit may either silently refuse or silently commit external-editor writes (see `docs/memory-layout.md` §4.1.5). Confirm on real hardware at gate G1 before step 41 relies on protect as a safety net.
