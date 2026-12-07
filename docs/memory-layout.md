@@ -1731,3 +1731,42 @@ falling through to checksum/parse:
 
 Refusal is a user-visible, named outcome — not a checksum failure and not a silent
 parse error. Tags: `src` + plan decision (`docs/plan-decisions.md`).
+
+#### 3.5.4 Lengths matching neither version (truncated / oversized)
+
+Every length class gets an outcome — the two valid classes above, everything else
+malformed:
+
+| Data bytes between header and EOX | Unpacked memory bytes (write pointer at EOX) | Classification | Device behavior (`MILOAD`) | App behavior (this plan) |
+| --- | --- | --- | --- | --- |
+| exactly 8192 (even) | 4096 — pointer at `NVRAM+4096` | v2.x (valid class) | success + `"CONVERT?"` prompt (§3.5.2) | recognized, **refused** — no import, no write; explicit notification (§3.5.3) |
+| exactly 16384 (even) | 8192 — pointer at `NVRAM+8192` | v3 (valid class) | checksum: success, or `"CH SM BAD"` + factory-restore prompt (§3.2) | parse + verify per §3.1/§3.2 |
+| fewer than 8192, incl. any odd count | < 4096 — matches neither test | **malformed** (truncated) | `"LO AD BAD"` with ack, then factory-restore prompt — a partial write of the region already happened, so restore is the only recovery (`MB_IOSUBS.A:189-203`) | refuse as invalid; never write any of it to a device; report the actual length received |
+| 8193–16383, incl. any odd count | between — matches neither test | **malformed** (partial/unknown) | same `"LO AD BAD"` path (`MB_IOSUBS.A:189-203`) | refuse as invalid; same rule |
+| more than 16384, incl. odd | > 8192 — pointer past the region; bytes keep landing in RAM beyond `NVRAM+8192` as the stream arrives, because the length is only tested at EOX | **malformed** (oversized) | same `"LO AD BAD"` path (`MB_IOSUBS.A:189-203`) | refuse as invalid **before forwarding** — the app must never send such a stream to a device |
+
+Odd nibble counts can never be valid: the parser pairs each data byte into a memory
+byte, high nibble first (`MIMRGX7/8`, `MB_IOSUBS.A:342-350`); a stream ending on an
+unpaired high nibble loses it at EOX and cannot match either version’s exact count.
+`src`
+
+The classic truncation source is a user-cancelled dump: `MIDUMP`’s own comment —
+cancelling produces an incomplete file that, if ever reloaded, signals the error
+(`MB_IOSUBS.A:91-92`). `src`
+
+The app rule for all malformed classes at once: **refuse as invalid; never write** —
+the plan’s refuse-to-write decision for v2.x input applies *a fortiori* to
+invalid-length content. `doc` (`docs/plan-decisions.md`)
+
+**Tags and refs for this section.** Every device-behavior row above is `src`+`doc`
+(firmware verified against `MIDIBoard_Source` @ `2989d47`; doc =
+`docs/editing-capabilities.md` §6.4); the power-up recognition path (§3.5.1) is
+firmware-only `src`; the app-behavior column derives from `docs/plan-decisions.md`.
+The one doc source, §6.4 (v2.x = “half the data”, recognized and offered conversion),
+was checked against the firmware and is consistent — no discrepancy to log.
+
+**Acceptance (step 08).** Detection is a single unambiguous rule with an outcome for
+every length class: exactly 16384 data bytes ⇒ v3 (parse), exactly 8192 ⇒ v2.x
+(recognized, refused per plan decision), anything else or odd ⇒ malformed (refused);
+the structural differences (§3.5.2) and the v2.x image layout are pinned to
+line-precise `src` refs.
