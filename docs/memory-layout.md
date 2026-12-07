@@ -211,6 +211,12 @@ Worked examples (absolute offsets):
   SysEx path transfers exactly 8192 bytes, so the doc's statement is correct for what
   the app will read/write; `ENVRAM` is a conservative firmware boundary. Both are
   recorded in §1.1; not a contradiction.
+- **A bad SysEx load shows `"CH SM BAD"`, not numeric `06 err`.** doc §6.4/§7 describe
+  a checksum-mismatched load as displaying `06 err`; the v3.0 firmware instead flashes
+  the text message `"CH SM BAD"` (`MCSMBAD`, `MB_DISPSUBS.A:496`) and then prompts a
+  factory restore (`RESTOR`). Numeric code `06` is displayed only by the power-up
+  self-test (`MB_DIAGS.A:149-153`). Same failure, same recovery — the manual is
+  paraphrasing; §3.2 follows the firmware.
 
 ## 2. Stored-vs-panel encodings (steps 03–06)
 
@@ -1476,15 +1482,56 @@ loop over bytes 0–8113 and compares the 16-bit result against bytes
 
 ### 3.2 Verification and failure behavior
 
-Where the device checks the checksum (power-up self-test, bulk SysEx load), what a
-mismatch displays, and the single recovery path.
+Verification is `NVRCKSC` (`MB_MISCSUBS.A:535-549`): regenerate via `NVRCKG0`, then
+a 16-bit compare of the generated checksum against the stored `NVRCSUM`
+(`CMPW`); it returns **carry set = match, carry clear = mismatch**. The v3.0
+firmware invokes it in two live places (plus the legacy cassette path):
 
-### 3.3 Regeneration on write
+| Trigger | Preconditions / trigger point | On match | On mismatch — the "06-err" equivalent | Tag | Refs |
+| --- | --- | --- | --- | --- | --- |
+| Power-up self-test | runs only if the `"KMSI"` factory marker (`KMSIID`, §1.2) matches first — a wholly trashed region fails that earlier ID check with error 5 | self-test continues | display **error `06`** (`DISERR`), user acknowledges, then prompt `"rE ST or E?"` (`RESTOR`) | `src`+`doc` | `MB_INIT.A:31` (`PUDIAGS`) → `HWTEST5`, `HWTST5A`, `MB_DIAGS.A:120-154`; code 6 = "Setup memory checksum error", doc §7 |
+| Bulk SysEx load (user-initiated `MIDI LOAD`) | after the complete message, if exactly 8192 bytes were written (`U0 = NVRAM + 8192`) | flash `"SU CC ES SFUL"` (acknowledged) | flash **`"CH SM BAD"`** with acknowledge; on acknowledge → `RESTOR` (factory-restore prompt) | `src`+`doc` | `MILOAD`, `MB_IOSUBS.A:156-203`; message `MCSMBAD`, `MB_DISPSUBS.A:496` |
+| Legacy cassette reload (out of scope) | after a complete 8190-byte cassette load | — | `"CH SM BAD"` (reference only; the app has no cassette) | `src` | `MB_CASSETTE.A:408` |
 
-Which firmware paths recompute the stored checksum after a covered byte changes,
-and the Write-Memory SysEx recompute flag.
+Behavior notes for the app UI:
+
+- The manual's phrasing (doc §6.4/§7: a load with a bad checksum "displays `06
+  err`") is the manual's shorthand for this same fail-and-restore sequence; the v3.0
+  firmware shows a text message, not numeric code 6 — logged in §1.7. Either way the
+  *recovery* is the same: the factory-restore prompt below.
+- `RESTOR` (`MB_DIAGS.A:1076-1165`) is the single recovery path for every checksum
+  failure: answer NO → `"CA nc EL LEd"`, the board boots with the corrupt data as-is;
+  answer YES → Memory Protect must be off (else `"Pr ot Ec tEd"` and re-prompt) →
+  NVRAM read/write test (a failure shows error 7 but the restore proceeds anyway) →
+  factory banks / master params / setups / instruments / MIDI lists copied from ROM
+  → `"KMSI"` marker written (`RESTORC`) → `NVRCKSG` recomputes and stores a fresh
+  checksum. Factory restore therefore always leaves the region with a valid checksum.
+- Because the unused 76-byte tail is outside the covered range, damage confined to it
+  passes every check above silently; any corrupted *used* byte fails (the rotation
+  makes `$00` bytes significant, and the `ADDCKSM` comment claims reliable detection
+  of transposition errors). An app should treat a checksum match as necessary, not
+  sufficient: it must also validate the decoded records.
+
+### 3.3 Regeneration on write (why Setup-memory writes ack slowly)
+
+The stored `NVRCSUM` is stale after any covered byte changes, so the firmware
+recomputes it (`NVRCKSG`) on every memory-changing path:
+
+| Change path | Recompute point | Tag | Refs |
+| --- | --- | --- | --- |
+| Instrument / Setup / Master save, item add / delete (edit mode) | after the write loops complete | `src` | `MB_EDIT.A:386, 609, 647, 696, 926, 1218, 1430, 1543` |
+| Immediate-access save (PLAY-mode quick edit) | after the parameter write | `src` | `MB_IMMEDACC.A:323` |
+| Arpeggiator note-list capture | after the list record is written | `src` | `MB_ARPPEG.A:1724` |
+| Write-Memory SysEx edit message (`$05`) | only when the written address range touches `$20xx`–`$3Fxx`: `MIMERGE` clears a recompute flag on the header (`STZ U3`) and sets it for addresses inside the NVRAM window (`DEC U3` → `$FF`); at EOX it recomputes *then* sends the ACK | `src`+`doc` | flag: `MB_IOSUBS.A:409, 418`; EOX recompute + ACK: `MB_IOSUBS.A:444-448`; the ~0.2 s Setup-memory ack delay, doc §6.4 |
+| v2.x→v3 conversion; factory restore | at the end of each, after `KMSIID` is written | `src` | `MB_DIAGS.A:1163, 1448` |
+
+A Write-Memory message targeting only operational (non-NVRAM) memory therefore
+leaves `NVRCSUM` untouched and acks immediately — the checksum work happens only
+when a covered byte actually changed. (SysEx framing itself is step 09; the
+address-window rule here is what §3.1's coverage depends on.)
 
 ### 3.4 Worked examples
 
 Two inputs — a tiny hand-sized one and the full factory Setup #1 record — run
-through `INICKSM`/`ADDCKSM`, with every intermediate register value.
+through `INICKSM`/`ADDCKSM`, with every intermediate register value. (Populated
+in the next commit.)
