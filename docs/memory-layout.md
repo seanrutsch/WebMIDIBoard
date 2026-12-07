@@ -1626,3 +1626,147 @@ first — §3.1), riding along as ordinary data with no per-record framing; the
 **Acceptance (step 07).** §3.1 states the algorithm in full; these examples
 agree with it row for row, so an implementer can compute and verify the
 dump checksum from this section alone.
+
+### 3.5 v2.x vs v3 dump detection (step 08)
+
+The bulk Setup-memory dump (§6.4; framing per §3.1) exists in **two versions on the
+wire**: a v3 stream carrying all 8192 region bytes (16384 data nibbles) and a v2.x
+stream carrying exactly half — the 4096-byte v2.x memory image (8192 data nibbles).
+The SysEx header is identical in both versions, so **data length is the sole
+discriminator**: one count check classifies every stream. The manual states the same
+rule (`docs/editing-capabilities.md` §6.4: “A stream of only 8192 nibbles (half the
+data) is recognized as a v2.x dump”). All firmware refs in this section are against
+commit `2989d47`.
+
+#### 3.5.1 Detection rule and per-version lengths
+
+Message geometry, both directions — the user-initiated dump (`MIDUMP`) and the load
+(`MILOAD`) share framing, so a file saved from either side has exactly these lengths:
+
+| Measure | v2.x | v3 | Tag | Firmware ref / doc ref |
+| --- | --- | --- | --- | --- |
+| Header (5 bytes, before data) | `F0 07 <MP2> 4D 07` — identical in both | same | `src`+`doc` | `HDRDUMP`, `MB_SENDSUBS.A:418-420`; §3.1; doc §6.4 |
+| Data bytes (nibbles, high first) | 8192 | 16384 | `src`+`doc` | v3 dump loop, `MB_IOSUBS.A:104-118`; doc §6.4 |
+| Full message incl. EOX `F7` | 8198 (`5 + 8192 + 1`) | 16390 (`5 + 16384 + 1`) | `src`+`doc` | §3.1 byte numbering; doc §6.4 table |
+| Unpacked memory written on load | 4096 (`NVRAM`..`NVRAM+4095`) | 8192 (whole page `$2000`..$3FFF, §1.1) | `src`+`doc` | the length tests below; `MIDIBORD.A:405-408` |
+| Checksum inside the payload (`NVRCSUM`, §3.1) | absent — a v2.x image ends at its byte 4095, long before region offset 8114 | present (low then high) | `src`+`doc` | §3.2/§3.5.4; v2.x tail, §3.5.2 |
+
+The header carries **no** version marker: the load parser matches the template
+`MBSXHDR = $07,$00,$4D,$07` after SOX (`MB_IOSUBS.A:502`) with one special rule for
+byte 3 (unit ID/MP2) — `$00` in the message matches anything, otherwise it must equal
+the device’s own MP2 (`MB_IOSUBS.A:327-331`). Product ID `$4D` and the bulk command
+`$07` are the same in both versions, so no header byte distinguishes them. `src`
+
+How the firmware detects it (`MILOAD`, `MB_IOSUBS.A:156-203`). Data bytes are
+assembled into memory bytes — high nibble, then low (`MIMRGX7/8`,
+`MB_IOSUBS.A:342-350`) — and written from `NVRAM` upward, so v2.x and v3 content flow
+into the same region indistinguishably. At EOX the write pointer `U0` is tested:
+
+| U0 at EOX | Class | Device behavior | Tag | Refs |
+| --- | --- | --- | --- | --- |
+| `NVRAM+8192` (exactly 8192 bytes written) | v3.x load | `NVRCKSC` checksum: match → brief `"SU CC ES FUL"`; mismatch → `"CH SM BAD"` + factory-restore prompt (§3.2) | `src`+`doc` | `MB_IOSUBS.A:176-184`; doc §6.4 |
+| `NVRAM+4096` (exactly 4096 bytes) | **v2.x load** | brief `"SU CC ES FUL"`, then `U0` set to the image’s top page (`NVRAM+$F00`) and `NVRCVRT` called — the v2.x→v3 conversion prompt (§3.5.2) | `src`+`doc` | `MB_IOSUBS.A:188-193`; doc §6.4 |
+| any other value | matches neither — malformed (§3.5.4) | `"LO AD BAD"` (with ack), then the factory-restore prompt — a partial write of the region already happened, so restore is the recovery | `src`+`doc` | `MB_IOSUBS.A:189, 195-203` |
+
+The rule stated once: **count the data bytes between a matched dump header and EOX —
+exactly 16384 ⇒ v3; exactly 8192 ⇒ v2.x; anything else ⇒ invalid.** The firmware’s
+own comment says exactly this: `"IF THE LOAD WAS SUCCESSFUL (EXACTLY 4096 OR 8192
+BYTES LOADED)"` (`MB_IOSUBS.A:143`).
+
+A second, firmware-only recognition path exists at power-up (not a wire stream): if
+the v3 `"KMSI"` factory marker (`KMSIID`, §1.2) is missing (error 5, “trashed”) and
+the user declines the factory-restore prompt, the firmware re-runs its 4-byte pattern
+test (`NVRIDCK`, `MB_DIAGS.A:282`) against offset `$F98` (3992) of the assumed v2.x
+image base — `$3798` on long-logic boards, `$1798` on short — and if found offers the
+same `NVRCVRT` conversion (`MB_DIAGS.A:121-146`). It identifies a v2.x image left in
+memory by an EPROM upgrade; the app has no power-up phase, so this path is recorded
+for completeness only. `src`
+
+#### 3.5.2 Structural differences: the v2.x image vs the v3 region
+
+The versions are not “v3 with padding” — they are different layouts. The v2.x image
+is 4096 bytes; the v3 region is 8192 (§1.1). The firmware’s `NVRCVRT`
+(`MB_DIAGS.A:1171-1450`) converts a v2.x image to the v3 layout, and its pointer
+arithmetic pins down the v2.x offsets (the v3 side is §1.2):
+
+| Section | v2.x image (4096 B) | v3 region (8192 B, §1.2) | What `NVRCVRT` does with it (`MB_DIAGS.A`) |
+| --- | --- | --- | --- |
+| Bin banks (3 × 10 setup shortcuts) | offsets 0–29 — they occupy exactly the pre-setup space | same (`BANKS`, §1.2) | copied as-is — `"BANKS REQUIRE NO CONVERSION"` (:1185) |
+| Master params (MP1 remote channel, MP2 SysEx ID) | **no counterpart** | 2 bytes at offset 30–31 — v3’s setups therefore start at 32, not 30 | ← factory defaults `SMASTER` — values are *not* carried over (:1236-1240) |
+| Setups (99 records) | 99 × **10 bytes** (8 item refs + 2 split points) @ offset 30 | 99 × **18 bytes** (same first 10 fields + 8 more) @ offset 32 | the 10 carried bytes copied — a duplicate instrument ref within one setup is nulled to `$00` (lists pass through as-is); the remaining fields ← `FLSETUP` fill pattern (:1243-1305) |
+| MIDI lists (10 × 30 B) | **one group** @ offset ~1020 (no auxiliary bank) | two groups, main + aux, each 10 × 30 (§1.2) | the group copied verbatim to main (`MLISTS`); aux ← `FLLIST` fill (:1298-1315; fills, `MB_SETUPS.A:180/557`) |
+| Instruments (89 records) | **one group** of 89 × **30 bytes** @ offset ~1320 | two groups, each 89 × **32 bytes** (§1.2) | bit-level remap into the v3 record — channel + mono count combined, wheel/velocity options derived from a source flag bit and the destination-vs-`$7A` (pitch bend) test, mono/poly + region bits inverted (`EOR $80`), sign bits distributed, velocity/pressure map MSB/LSB bits (:1320-1437); aux ← instrument fill |
+| Factory marker + checksum | its own `"KMSI"` marker at image offset 3992 (`$F98`) — inside what becomes the v3 main-instrument block | `KMSIID` “KMSI” + `NVRCSUM` @ offsets 8110/8114 (§1.2, §3.1) | a fresh marker written at `KMSIID` and `NVRCSUM` regenerated by `NVRCKSG` (:1439-1450) |
+
+The v2.x offsets, all `src`-derived from the conversion’s own pointers: source setups
+at image + 30 is explicit in code (`MOVWI NVRAM+4096+30,U0`, :1249 — after step 1
+copies the image to the high half of NVRAM, top page first); lists at + 1020 (= 30 +
+99 × 10, the setup loop’s `ADDB #10,U0` stride) and instruments at + 1320 (= 1020 +
+10 × 30) follow from the carried pointers; the marker at + 3992 comes from the
+power-up check (§3.5.1). The instruments end at 1320 + 89 × 30 = byte 3989, leaving
+a 106-byte tail (3990–4095) containing the marker. Cross-check against §1.2: v3
+setups at 30 + 2 (master block) = 32 ✓; v3 main lists at 1020 + 792 (setup growth,
+8 × 99) + 2 = 1814 ✓; v3 main instruments at 1320 + 792 + 2 + 300 (aux list group) =
+2414 ✓ — the reconstruction reproduces every §1.2 anchor exactly.
+
+One consequence for a v3 reader: **a 4096-byte payload is not a truncated v3
+region** — it has no `NVRCSUM` at offset 8114, so the §3.1 verification is
+meaningless for it and must never be applied to a recognized v2.x stream.
+
+#### 3.5.3 The typed outcome for v2 input (app contract)
+
+The plan decision is final (`docs/plan-decisions.md`): v2.x dumps are detected and
+**refused to write; no cross-version import**. On hardware the same 4096-byte file
+gets an interactive `"CONVERT?"` prompt (firmware `NVRCVRT`, MSGYNR,
+`MB_DIAGS.A:1203-1215` — NO → `"CA NC EL LEd"` + carry clear; memory write-protect
+checked before any write); the app deliberately does not replicate that conversion.
+The v3 reader must therefore produce a first-class typed version result rather than
+falling through to checksum/parse:
+
+| Classified input | Typed outcome (spec for the phase-2 domain layer) |
+| --- | --- |
+| matched dump header + exactly 16384 data bytes (8192 unpacked) | `v3` → verify the §3.1 checksum (§3.2 behavior), then parse; importable/exportable |
+| matched dump header + exactly 8192 data bytes (4096 unpacked) | `v2x` → **refused**: no import, no in-app conversion, no write of any part of the payload; surface an explicit “v2.x dump — not supported” notification (the device-side analogue is the `"CONVERT?"` prompt, §3.5.2) |
+| any other length (§3.5.4), or a stream ending on an unpaired nibble | `malformed` → refused; never written to a device (§3.5.4) |
+
+Refusal is a user-visible, named outcome — not a checksum failure and not a silent
+parse error. Tags: `src` + plan decision (`docs/plan-decisions.md`).
+
+#### 3.5.4 Lengths matching neither version (truncated / oversized)
+
+Every length class gets an outcome — the two valid classes above, everything else
+malformed:
+
+| Data bytes between header and EOX | Unpacked memory bytes (write pointer at EOX) | Classification | Device behavior (`MILOAD`) | App behavior (this plan) |
+| --- | --- | --- | --- | --- |
+| exactly 8192 (even) | 4096 — pointer at `NVRAM+4096` | v2.x (valid class) | success + `"CONVERT?"` prompt (§3.5.2) | recognized, **refused** — no import, no write; explicit notification (§3.5.3) |
+| exactly 16384 (even) | 8192 — pointer at `NVRAM+8192` | v3 (valid class) | checksum: success, or `"CH SM BAD"` + factory-restore prompt (§3.2) | parse + verify per §3.1/§3.2 |
+| fewer than 8192, incl. any odd count | < 4096 — matches neither test | **malformed** (truncated) | `"LO AD BAD"` with ack, then factory-restore prompt — a partial write of the region already happened, so restore is the only recovery (`MB_IOSUBS.A:189-203`) | refuse as invalid; never write any of it to a device; report the actual length received |
+| 8193–16383, incl. any odd count | between — matches neither test | **malformed** (partial/unknown) | same `"LO AD BAD"` path (`MB_IOSUBS.A:189-203`) | refuse as invalid; same rule |
+| more than 16384, incl. odd | > 8192 — pointer past the region; bytes keep landing in RAM beyond `NVRAM+8192` as the stream arrives, because the length is only tested at EOX | **malformed** (oversized) | same `"LO AD BAD"` path (`MB_IOSUBS.A:189-203`) | refuse as invalid **before forwarding** — the app must never send such a stream to a device |
+
+Odd nibble counts can never be valid: the parser pairs each data byte into a memory
+byte, high nibble first (`MIMRGX7/8`, `MB_IOSUBS.A:342-350`); a stream ending on an
+unpaired high nibble loses it at EOX and cannot match either version’s exact count.
+`src`
+
+The classic truncation source is a user-cancelled dump: `MIDUMP`’s own comment —
+cancelling produces an incomplete file that, if ever reloaded, signals the error
+(`MB_IOSUBS.A:91-92`). `src`
+
+The app rule for all malformed classes at once: **refuse as invalid; never write** —
+the plan’s refuse-to-write decision for v2.x input applies *a fortiori* to
+invalid-length content. `doc` (`docs/plan-decisions.md`)
+
+**Tags and refs for this section.** Every device-behavior row above is `src`+`doc`
+(firmware verified against `MIDIBoard_Source` @ `2989d47`; doc =
+`docs/editing-capabilities.md` §6.4); the power-up recognition path (§3.5.1) is
+firmware-only `src`; the app-behavior column derives from `docs/plan-decisions.md`.
+The one doc source, §6.4 (v2.x = “half the data”, recognized and offered conversion),
+was checked against the firmware and is consistent — no discrepancy to log.
+
+**Acceptance (step 08).** Detection is a single unambiguous rule with an outcome for
+every length class: exactly 16384 data bytes ⇒ v3 (parse), exactly 8192 ⇒ v2.x
+(recognized, refused per plan decision), anything else or odd ⇒ malformed (refused);
+the structural differences (§3.5.2) and the v2.x image layout are pinned to
+line-precise `src` refs.
