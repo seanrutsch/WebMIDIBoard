@@ -1867,7 +1867,7 @@ the `HDRWMEM` header — `$F0 $07 <MP2> $4D $05` (`MB_SENDSUBS.A:441`; `$FE`
 substituted per §4.1.1) — then echoes the address and count exactly as
 received (8 nibbles from `U0`, i.e. *not* re-mapped —
 `MB_IOSUBS.A:458-462`), then each requested memory byte as two MIDI data
-nibbles, **high nibble first** (`SENDNBB`, `MB_SENDSUBS.A:410-426`), and
+nibbles, **high nibble first** (`SENDNBB`, `MB_SENDSUBS.A:410-416`), and
 finally `$F7`. Doc §6.4 states the same ("device answers a read request with
 a Write Memory message").
 
@@ -1928,3 +1928,79 @@ without EOX, the `MAXWAIT` timeout (§4.1.1) fires: no Ack, receiver reset,
 and — for a write whose count *had* completed but EOX never came — the
 message ends without completion action. A host should therefore treat a write
 as done only on receipt of the Ack, and verify by re-reading (§4.1.5). `src`
+
+### 4.1.4 Acknowledge (`7F`) — device → computer
+
+The complete Ack is a single six-byte header table with no payload
+(`HDRACK`, `MB_SENDSUBS.A:442`):
+
+| Bytes | Value | Tag | Firmware ref (commit `2989d47`) / doc ref |
+| --- | --- | --- | --- |
+| 1–6 | `F0 07 <MP2> 4D 7F F7` — unit ID = current MP2 (`$FE` substituted) | `src`+`doc` | `MB_SENDSUBS.A:439-442`; sent on write EOX, `MB_IOSUBS.A:443-450`; doc §6.4 |
+
+**Hex example** (device MP2 = `$32`): `F0 07 32 4D 7F F7`.
+
+- The Ack is the *only* reply to a Write Memory; a Read Memory is answered
+  with the Write-framed message of §4.1.2 instead (never an Ack). `src`
+- Timing: doc §6.4 — about 0.2 s after a write into Setup memory (checksum
+  recalc), immediate for other locations (§4.1.3). `doc` (mechanism `src`)
+- There is **no negative Ack** and no other use of `$7F`: a failed or
+  unrecognized message gets silence, not an error (§4.1.5). `src`
+
+**Loopback caveat.** Every SysEx byte the device receives is also re-sent on
+its own MIDI Out (merged into the output stream, `MDOBYTM`,
+`MB_IOSUBS.A:309-312`). A host that shares the Out port will see its own
+writes and reads echoed back; genuine device-initiated replies are only the
+Ack (`7F`) and Write-framed read replies, distinguishable by message type. `src`
+
+### 4.1.5 Error replies — including 40 (Memory Protect)
+
+**Wire level: no error message exists.** For edit messages, a header byte
+that fails the match or an unknown command code puts the state machine in
+state 255 — the rest of the message is merely merged/re-sent on MIDI Out, and
+the device sends nothing in reply (`MB_IOSUBS.A:382-383`, 419-423). The only
+observable write failure over SysEx is *no Ack within a timeout*. `src`
+
+**Error 40 (Memory Protect ON) is a panel-display error.** Every
+panel-initiated memory write calls `RAMPROT` first (`MB_MISCSUBS.A:35-48`),
+which tests the 6522 PB7 protect line; if set it displays `40` + "err"
+(`ERRORD`, `MB_DISPSUBS.A:785`) and waits for SHFT-CANC, then re-tests —
+the pending change applies only if the user flipped the switch off in the
+meantime. Call sites cover all panel save paths: `MB_EDIT.A:377, 597, 622,
+684, 911, 1209` and `MB_IMMEDACC.A:319, 338`. `src`; the manual's §6.2
+"40 err on attempt … with Protect OFF + SHFT-CANC the pending change applies,
+otherwise it's discarded" agrees. `doc`
+
+**The SysEx Write path has no protect check.** The external-editor write
+handler (`MIMERGE`/`MIMRGX…`, `MB_IOSUBS.A:247-500`) contains no `RAMPROT`
+call — v3.01 firmware does not software-gate externally-initiated writes and
+would send an Ack unconditionally. Whether a write to protected memory is
+*physically* committed depends on how the switch is wired to the SRAM, which
+is not visible from the 6502 source; the manual's "the physical switch gates
+*all* writes" is a `doc` claim, verified in source only for panel paths.
+
+**Discrepancy:** doc `docs/editing-capabilities.md` §6.2 tells the web app to
+react "if a device write fails with `40 err`" — no such failure message
+exists on the SysEx wire, and panel display text is not readable over MIDI.
+The web app's real protection must be reactive in a different sense: treat a
+write as successful only when the Ack arrives **and** a follow-up read-back
+matches (plus an optional client-side "protect" gate). §6.2 was corrected in a
+separate commit accordingly (step-09 source-doc fix; see plan-status.md).
+
+**Bulk-dump load errors (panel display only).** The reload path reports on
+the panel, never on the wire: bad checksum → `"CH SM    bAd"` + a restore
+prompt, wrong length → `"Lo Ad    bAd"`, byte-gap timeout → `"Sy Ec t IME"`
+(`MB_DISPSUBS.A:495-498`; entry protect check `MB_IOSUBS.A:160`); success shows
+`"SU CC ES FUL"`. The load entry *does* call `RAMPROT` — a protected unit
+declines a dump reload with the 40 flow before storing anything. `src`
+
+**Summary of message sizes.** Read request: fixed 14 bytes; its reply:
+`13 + 2N` (5 header + 8 address/count + 2N data + EOX). Write: `14 + 2N`.
+Ack: fixed 6. Bulk dump (step 10): header `F0 07 <MP2> 4D 07` + data + EOX.
+
+**Acceptance (step 09).** The common header and all four message families
+(Read, Write, Ack, error-reply) have byte layouts with hex examples; every
+fact is tagged `src`/`doc` against commit `2989d47` or doc §6.2/§6.4; the one
+firmware-vs-manual discrepancy found (protect gating of SysEx writes / 40 err
+over the wire) is logged above and corrected in §6.2; bulk-dump payload layout
+and the full addressing rules are deferred to step 10 as specified.
