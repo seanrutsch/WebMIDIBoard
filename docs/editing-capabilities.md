@@ -624,11 +624,15 @@ Setups does not change.
 ### 6.2 Memory Protect
 
 The physical switch gates *all* writes (Section 2.1). `40 err` on attempt: with
-Protect OFF + SHFT-CANC the pending change applies; otherwise it is discarded. The web
-app cannot reach that switch, so its equivalent is *reactive*: when a device write fails
-with `40 err`, keep the pending change, tell the user exactly what to flip on the unit,
-and retry on confirmation; an optional client-side "protect" gate adds a local
-fail-safe.
+Protect OFF + SHFT-CANC the pending change applies; otherwise it is discarded. **Firmware
+finding (step 09):** that `40 err` is a *panel display* — v3.01 firmware has no protect
+check in the SysEx Write-Memory path and sends **no error message over MIDI** when a
+write is refused or unrecognized (see `docs/memory-layout.md` §4.1.5), so a web app can
+never observe `40 err` on the wire. The web-app equivalent must therefore be *verify,
+not react*: treat a write as successful only when the Ack arrives **and** a follow-up
+read-back matches; on mismatch, keep the pending change and tell the user to check the
+unit's physical Protect switch (a protected write may be silently uncommitted). An
+optional client-side "protect" gate adds a local fail-safe.
 
 ### 6.3 Cassette Interface (Legacy — Reference Only)
 
