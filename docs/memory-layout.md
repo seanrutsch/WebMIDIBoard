@@ -2150,3 +2150,61 @@ Write frame (§4.1.2): `F0 07 32 4D 05 02 0F 00 00 00 00 00 04 … 8 data bytes 
 F7`. Note the round trip: the echoed address is the *post-re-map* address —
 identical here on the long board, but `$201F` on a short board would come back
 as `$401F`.
+
+### 4.2.3 Limits — maximum message size, receive buffers, gap timeout, Ack timing
+
+**Maximum message size.** The count field is 16 bits, so a single Read or
+Write can name **1–65,535 bytes** of data. The firmware performs **no
+maximum-count check** — any 1–`$FFFF` value is accepted, `0` skips the data —
+so "any continuous run of 1–65,535 bytes in one message" (doc §6.4) is a pure
+consequence of the field width. `src`+`doc` Wire sizes: a Write of N bytes is
+13 + 2N bytes; a Read of N bytes elicits a 14 + 2N reply (§4.1.2) — at
+N = 65,535 that is 131,083 / 131,084 bytes in one SysEx. The whole-region
+8192-byte transfer is 16,397 (Write) / 16,398 (Read reply) — far inside that
+ceiling, so *size* is never the binding limit; the practical bounds are the
+two below.
+
+**Receive buffers.** All received MIDI — every SysEx data byte included — is
+queued in a **32-byte ring, `MDIQ0`** (`MIDIBORD.A:296`), which the firmware
+**never checks for full**: "YOU HAVE A DISASTER NO MATTER HOW YOU CHOOSE TO
+SAVE TIME" (`MB_IOSUBS.A:696-700`) — a full ring silently clobbers the oldest
+bytes. The other queues: 4-byte real-time `MDIQ1`, 128-byte MIDI-out `MDOQ`
+(a full `MDOQ` makes `MDOBYT` *wait*, `MB_IOSUBS.A:51-65` — the only flow
+control in the system), and the 220-byte MIDISCOPE capture queue
+(`MIDIBORD.A:295-298`).
+
+Why the 32-byte ring never bounds a message: the main scan loop drains
+`MDIQ0` every 1.5 ms (`MB_PLAY.A:3-26`), and **while a SysEx is in flight the
+merge loop drains continuously** — it processes queued bytes back-to-back and
+pauses for a scan sync only when the ring is *empty*
+(`MB_IOSUBS.A:289-312`). The ring absorbs jitter between drains; **there is
+no whole-message receive buffer anywhere** — a SysEx is acted on byte-by-byte
+as it arrives (stored on a load, echoed on a merge, §4.1.4). So a single
+65,535-byte SysEx is legal *as long as the bytes keep flowing*; the hard
+limits are the 30 s gap timeout and the clobber-on-full above. `src`
+
+**Gap timeout.** (The §4.1.1 receive gate; it bounds bulk transfers the same
+way.) `MAXWAIT = 30` s (v3.01; v3.0 was 5) ticks once per 1.5 ms scan while
+the SysEx queue is empty (`MB_IOSUBS.A:289-307`; `MIDIBORD.A:274`); on expiry
+the device displays "Sy Ec  t IME" (`MB_DISPSUBS.A:498`) and re-initializes
+its receiver — a half-received message simply ends, with no Ack, no checksum
+recalc, no load verdict. The damage model of a mid-message death: a gap
+mid-Write leaves the already-stored bytes under a *stale* region checksum
+(recalc runs only on EOX, §4.1.3); a gap mid-load leaves partial new bytes
+under a now-wrong stored checksum, which the next power-up reports as error
+06 / bad checksum (§3) and refuses to boot cleanly until restored. Both
+failures are silent to the host until the missing Ack / failed read-back
+exposes them. `src`
+
+**Ack timing.** A completed Write whose address touched `$20xx`–`$3Fxx`
+triggers the whole-region checksum recalc (`NVRCKSG`, all 8114 bytes,
+`MB_MISCSUBS.A:506-534`) and *then* the 6-byte Ack (`HDRACK`,
+`MB_SENDSUBS.A:442`); writes elsewhere Ack immediately. The manual measures
+the Setup-write Ack at **~0.2 s** (doc §6.4). The `src` mechanism is the same
+order of magnitude: the recalc is one rotate-and-add per byte (≈ 15–20 cycles
+through `ADDCKSM`, `MB_MATHSUBS.A:782-793`) over the entire 8114-byte region
+regardless of the write's size. Two consequences: the ~0.2 s cost is
+**per Write *message***, not per byte (one 8192-byte Write pays it once;
+eight 1024-byte Writes pay it eight times), and it is spent on the *device*
+after the host's last byte — the host should budget for it when polling for
+the Ack. `doc`+`src`
