@@ -3,15 +3,16 @@
 ## Steps
 
 Phase 0: - [x] 01 - [x] 02 - [x] 03 - [x] 04 - [x] 05 - [x] 06 - [x] 07 - [x] 08 - [x] 09 - [ ] 10
-         - [ ] 11 - [ ] 12 - [ ] 13 - [ ] 14 - [ ] 15
-Phase 1: - [ ] 16 - [ ] 17 - [ ] 18 - [ ] 19
-Phase 2: - [ ] 20 - [ ] 21 - [ ] 22 - [ ] 23 - [ ] 24 - [ ] 25 - [ ] 26 - [ ] 27 - [ ] 28 - [ ] 29
-         - [ ] 30 - [ ] 31 - [ ] 32 - [ ] 33 - [ ] 34
-Phase 3: - [ ] 35 - [ ] 36 - [ ] 37 - [ ] 38 - [ ] 39 - [ ] 40 - [ ] 41 - [ ] 42 - [ ] 43 - [ ] 44
-         - [ ] 45
-Phase 4: - [ ] 46 - [ ] 47 - [ ] 48 - [ ] 49 - [ ] 50 - [ ] 51 - [ ] 52 - [ ] 53 - [ ] 54 - [ ] 55
-         - [ ] 56 - [ ] 57
-Phase 5: - [ ] 58 - [ ] 59 - [ ] 60 - [ ] 61 - [ ] 62 - [ ] 63
+Phase 1: - [ ] 11 - [ ] 12 - [ ] 13 - [ ] 14
+Phase 2: - [ ] 15 - [ ] 16 - [ ] 17 - [ ] 18 - [ ] 19 - [ ] 20 - [ ] 21 - [ ] 22 - [ ] 23 - [ ] 24
+         - [ ] 25 - [ ] 26 - [ ] 27 - [ ] 28 - [ ] 29 - [ ] 30
+Phase 3: - [ ] 31 - [ ] 32 - [ ] 33 - [ ] 34 - [ ] 35 - [ ] 36 - [ ] 37 - [ ] 38 - [ ] 39 - [ ] 40
+         - [ ] 41 - [ ] 42
+Phase 4: - [ ] 43 - [ ] 44 - [ ] 45 - [ ] 46 - [ ] 47 - [ ] 48 - [ ] 49 - [ ] 50 - [ ] 51 - [ ] 52
+         - [ ] 53 - [ ] 54
+Phase 5: - [ ] 55 - [ ] 56 - [ ] 57 - [ ] 58 - [ ] 59 - [ ] 60 - [ ] 61 - [ ] 62 - [ ] 63 - [ ] 64
+         - [ ] 65 - [ ] 66 - [ ] 67
+Phase 6: - [ ] 68 - [ ] 69 - [ ] 70 - [ ] 71 - [ ] 72 - [ ] 73
 
 ## Hardware gates reached
 
@@ -37,4 +38,5 @@ Phase 5: - [ ] 58 - [ ] 59 - [ ] 60 - [ ] 61 - [ ] 62 - [ ] 63
 
 ## Open questions
 
-- Step 09: what does the physical write-protect switch do to **SysEx-initiated** writes? v3.01 firmware has no `RAMPROT` check in the SysEx Write-Memory path (it would Ack unconditionally) and the SRAM protect-pin wiring is not visible from the 6502 source, so a protected unit may either silently refuse or silently commit external-editor writes (see `docs/memory-layout.md` §4.1.5). Confirm on real hardware at gate G1 before step 41 relies on protect as a safety net.
+- Step 09: what does the physical write-protect switch do to **SysEx-initiated** writes? v3.01 firmware has no `RAMPROT` check in the SysEx Write-Memory path (it would Ack unconditionally) and the SRAM protect-pin wiring is not visible from the 6502 source, so a protected unit may either silently refuse or silently commit external-editor writes (see `docs/memory-layout.md` §4.1.5). Confirm on real hardware at gate G1 before step 47 relies on protect as a safety net.
+- Step 10: `docs/memory-layout.md` §4.2 (bulk dump, addressing, limits, chunk size) is not yet written; step 10 remains unticked.
