@@ -2208,3 +2208,42 @@ regardless of the write's size. Two consequences: the ~0.2 s cost is
 eight 1024-byte Writes pay it eight times), and it is spent on the *device*
 after the host's last byte — the host should budget for it when polling for
 the Ack. `doc`+`src`
+
+### 4.2.4 Recommended default write chunk size (tune at gate G2)
+
+§4.2.3 shows the firmware forces no chunking: a single full-region 8192-byte
+Write is legal (16-bit count; no receive-side size bound). Chunking is a
+*reliability* choice, and the evidence weighs it thus:
+
+| Evidence | Consequence for chunk size |
+| --- | --- |
+| a partial Write (gap timeout, host stall, clobbered 32-byte ring) leaves the stored bytes under a *stale* region checksum — recalc runs only on EOX (§4.1.3, §4.2.3) | the inconsistent window after a failed message ≈ the chunk size; smaller chunks leave less to re-verify and are cheaper to recover |
+| the 30 s byte-gap timeout (v3.01, `src`) kills a message only if the host produces *zero* bytes for 30 s mid-stream, so hit probability ∝ stream duration | a 512-byte chunk is ~33 ms of stream at full MIDI rate vs ~530 ms for the whole region — a random 30 s stall (suspended tab, asleep USB-MIDI bridge) strikes a chunked write ~16× less often |
+| every Write touching `$20xx`–`$3Fxx` pays the ~0.2 s whole-region Ack, independent of size (doc) | the price of chunking: 16 chunks ≈ 3.2 s of Ack time for a full-region save, vs 0.2 s un-chunked — bounded either way |
+| the app's safety net is Ack + read-back verify (§4.1.5); Reads are device-paced (~85% of baud, §4.1.2) | verifying a 512-byte chunk is a 1038-byte reply — tens of ms of device time; the whole region could instead be verified in one 8192-byte Read (one ~0.6 s reply, one parse) since the device paces its own output |
+
+**Recommendation: 512 bytes per Write message** — a 1037-byte SysEx
+(13 framing + 1024 nibbles), 16 messages for the whole 8192-byte region.
+Rationale: the worst-case stale window is 6.25% of the region; every chunk
+completes in ~33 ms at full rate, so no realistic WebMIDI pacing can leave it
+mid-stream for 30 s; and the per-message overhead stays ~3.2 s of Ack time
+plus ~16 KB of read-back per full-region save. The value is deliberately *not*
+derived from the 32-byte input ring — §4.2.3's continuous drain makes that
+ring a jitter absorber, not a message cap; it is a corruption-window +
+pacing-robustness choice. The step defers this value, so **tune at gate G2**
+on real hardware (measured Ack latencies, observed WebMIDI pacing, any
+clobber evidence): 256/1024/whole-region are all firmware-legal, and the app
+should expose chunk size as a setting.
+
+**Acceptance (step 10).** The bulk dump has a layout table and a hex example
+in both directions (§4.2.1), including the receive verdict table and the one
+new discrepancy found (doc §6.4's "06 err" load display vs the `"CH SM    bAd"`
+panel string — logged above, corrected in `docs/editing-capabilities.md`
+§6.4). The full addressing rules — 16-bit address + count, the
+`$2000`–`$3FFF` safe range as a doc claim, no clamping, MSB-first nibble
+packing — are concentrated in §4.2.2; the limits (1–65,535-byte single
+message, 32-byte unchecked input ring, no whole-message buffer, 30 s gap
+timeout, ~0.2 s Setup-write Ack) are in §4.2.3; the recommended chunk size
+(512 bytes) cites its evidence in §4.2.4 and is flagged for hardware tuning at
+gate G2, per the step. Every fact is tagged `src`/`doc` against commit
+`2989d47` or doc §6.4.
