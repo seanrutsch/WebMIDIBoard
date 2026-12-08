@@ -51,7 +51,7 @@ counts are constants in `MIDIBORD.A`. Sections stack in declaration order.
 | Master param MP1 (`MRSCHAN`, remote setup-change channel) | $001E (30) | $201E | 1 | `src`+`doc` | `MB_STORAGE.A:MRSCHAN`; doc §4.3 |
 | Master param MP2 (`MSYSXID`, SysEx unit ID) | $001F (31) | $201F | 1 | `src`+`doc` | `MB_STORAGE.A:MSYSXID`; doc §4.3 |
 | Setups (99 records of 18 bytes) | $0020 (32) | $2020 | 99 × 18 = 1782, ends $2715 | `src`+`doc` | `MB_STORAGE.A:SETUPS..SETUPE`; `MIDIBORD.A:NSETUPS` |
-| MIDI lists, main bank (10 records of 30 bytes) | $0716 (1814) | $2716 | 300, ends $283F | `src`+`doc` | `MB_STORAGE.A:MLISTS..MLISTE`; `MIDIBORD.A:NMLISTS,NMLBYTS` |
+| MIDI lists, main bank (10 records of 30 bytes) | $0716 (1814) | $2716 | 300, ends $2841 | `src`+`doc` | `MB_STORAGE.A:MLISTS..MLISTE`; `MIDIBORD.A:NMLISTS,NMLBYTS` |
 | MIDI lists, auxiliary "A" bank (10) | $0842 (2114) | $2842 | 300, ends $296D | `src`+`doc` | second group after the first in `MB_STORAGE.A`; doc §2.1 |
 | Arpeggiator note lists (specialized MIDI-list variant) | same offsets as their list slot, main $2716 or aux $2842 | — | 30 (27 used fields, §1.5) | `src`+`doc` | `MB_ARPPEG.A:ARCAPTR`; doc §4.5 (distinguished by MLCHAN = 99) |
 | Instruments, main bank (89 records of 32 bytes) | $096E (2414) | $296E | 89 × 32 = 2848, ends $348D | `src`+`doc` | `MB_STORAGE.A:INSTRS..INSTRE`; `MIDIBORD.A:NINSTR` |
@@ -104,7 +104,7 @@ Each setup's `SINSTRS` field holds 8 reference bytes, one per positional item sl
 | whole byte `0x00` | empty slot (NULL) |
 | bit 7 | bank: `1` = auxiliary "A" group, `0` = main |
 | bits 6–0 = 1..89 | instrument (A-prefixed if bit 7 set: A1–A89 = `$81..$D9`) |
-| bits 6–0 = 90..99 | MIDI list (A-prefixed if bit 7 set: A90–A99 = `$85A..$863`) |
+| bits 6–0 = 90..99 | MIDI list (A-prefixed if bit 7 set: A90–A99 = `$DA..$E3`) |
 
 `INSCLSS` classifies a non-zero byte: bit 7 selects the group, then `<90` = instrument
 else list (the auxiliary thresholds `218`/`227` are the bit-7 forms of 90/99). The
@@ -186,13 +186,13 @@ Worked examples (absolute offsets):
 
 | Record | Formula evaluation | Absolute start | Absolute span |
 | --- | --- | --- | --- |
-| Setup 1 | $2020 + 0×18 | $2020 | $2020..$202F |
+| Setup 1 | $2020 + 0×18 | $2020 | $2020..$2031 |
 | Setup 99 | $2020 + 98×18 = $2020+$06E4 | $2704 | $2704..$2715 |
 | Instrument 1 (main) | $296E + 0×32 | $296E | $296E..$298D |
 | Instrument 89 (main) | $296E + 88×32 = $296E+$0B00 | $346E | $346E..$348D |
 | Instrument A89 (aux) | $348E + 88×32 = $348E+$0B00 | $3F8E | $3F8E..$3FAD |
-| List 1 (number 90, main) | $2716 + 0×30 | $2716 | $2716..$2735 |
-| List 99 (main) | $2716 + 9×30 = $2716+$010E | $2824 | $2824..$283F |
+| List 1 (number 90, main) | $2716 + 0×30 | $2716 | $2716..$2733 |
+| List 99 (main) | $2716 + 9×30 = $2716+$010E | $2824 | $2824..$2841 |
 | List A99 (aux) | $2842 + 9×30 = $2842+$010E | $2950 | $2950..$296D |
 
 ### 1.7 Discrepancy log (doc vs source)
