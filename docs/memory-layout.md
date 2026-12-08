@@ -1899,19 +1899,19 @@ read outside the Setup-memory range — can crash the device") applies. `doc`+`s
 | Bytes | Name | Value | Tag | Firmware ref (commit `2989d47`) / doc ref |
 | --- | --- | --- | --- | --- |
 | 1–5 | header, type `05` (Write Memory) | `F0 07 <ID> 4D 05` — ID matches per §4.1.1 | `src`+`doc` | dispatch on `$05`, `MB_IOSUBS.A:419-423`; doc §6.4 |
-| 6–13 | address (8 nibbles) + count (8 nibbles), high first | as §4.1.2; address auto-increments per stored byte, count decrements | `src`+`doc` | nibble merge-in and store, `MB_IOSUBS.A:431-440`; doc §6.4 |
+| 6–13 | address (4 nibbles) + count (4 nibbles), high first | as §4.1.2; address auto-increments per stored byte, count decrements | `src`+`doc` | nibble merge-in and store, `MB_IOSUBS.A:431-440`; doc §6.4 |
 | 14 … 13+2N | data — one byte per two nibbles, **high nibble first**; each completed byte is stored immediately at the current address | any values; count = `0` skips all data | `src`+`doc` | high nibble to upper byte, low OR'd in and stored `(U1)`, `MB_IOSUBS.A:431-440`; zero-count skip, 425-430; doc §6.4 |
 | last | EOX | `$F7` — triggers checksum recalc (if the address was in `$20xx`–`$3Fxx`) and then the Ack | `src`+`doc` | EOX handler, `MB_IOSUBS.A:443-450`; doc §6.4 |
 
 **Hex example 1** — set MP2 (`$201F`) to `$7E`, device MP2 = `$32`:
 
-`F0 07 32 4D 05 20 1F 00 01 7E F7` → device answers with the Ack (§4.1.4).
+`F0 07 32 4D 05 02 00 01 0F 00 00 00 01 07 0E F7` → device answers with the Ack (§4.1.4).
 
 **Hex example 2** — unit ID `$00` (matches any); write Setup #1's first three
-item-reference bytes to `$2020`–`$2022` (data bytes `$F0`, `$01`, `$02` —
-item types per §1.4):
+item-reference bytes to `$2020`–`$2022` (data bytes `$81`, `$01`, `$02` —
+Aux #1, Main #1, Main #2 per §1.4):
 
-`F0 07 00 4D 05 20 20 00 03 F0 01 02 F7`
+`F0 07 00 4D 05 02 00 02 00 00 00 00 03 08 01 00 01 00 02 F7`
 
 **Completion behavior.** On EOX the device: (a) recomputes and stores the
 Setup-memory region checksum if the address high byte was `$20`–`$3F`
