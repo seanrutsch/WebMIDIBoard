@@ -1860,12 +1860,14 @@ message type `06`, then eight data nibbles, then EOX:
 
 **Hex example** — read one byte, MP2 at `$201F`, device MP2 = `$32`:
 
-`F0 07 32 4D 06 20 1F 00 01 F7`
+`F0 07 32 4D 06 02 00 01 0F 00 00 00 01 F7`
 
 **The reply is framed as a Write Memory message.** On EOX the device sends
 the `HDRWMEM` header — `$F0 $07 <MP2> $4D $05` (`MB_SENDSUBS.A:441`; `$FE`
-substituted per §4.1.1) — then echoes the address and count exactly as
-received (8 nibbles from `U0`, i.e. *not* re-mapped —
+substituted per §4.1.1) — then sends the 8 address and count nibbles from
+`U0,Y` for `Y = 3..0` (`U1+1`, `U1`, `U0+1`, `U0` per `MB_STORAGE.A:182-183`,
+after `U1+1` has been re-mapped to `>NVRAM` at `MB_IOSUBS.A:415-418`, which
+is an identity on the shipped long board where `NVRAM = $2000` —
 `MB_IOSUBS.A:458-462`), then each requested memory byte as two MIDI data
 nibbles, **high nibble first** (`SENDNBB`, `MB_SENDSUBS.A:410-416`), and
 finally `$F7`. Doc §6.4 states the same ("device answers a read request with
@@ -1873,7 +1875,7 @@ a Write Memory message").
 
 **Hex example of the reply** to the read above (stored value `$32`):
 
-`F0 07 32 4D 05 20 1F 00 01 32 F7`
+`F0 07 32 4D 05 02 00 01 0F 00 00 00 01 03 02 F7`
 
 A count of `0` produces just the header plus the echoed address/count nibbles
 and `$F7`, with no data (`MB_IOSUBS.A:462-464`).
