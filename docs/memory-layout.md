@@ -1572,7 +1572,7 @@ rotation would be `10 × $FF = $09F6` ≠ `$FB04` — the rotation is what makes
 #### 3.4.2 Record-sized block: factory Setup #1 (18 bytes) — tags `src`
 
 Byte values are the first record of `FASETUP`, `MB_SETUPS.A:34-45` (`src`) —
-the factory Setup #1 that `RESTOR` copies to `$2020..$202F`, region bytes
+the factory Setup #1 that `RESTOR` copies to `$2020..$2031`, region bytes
 32–49 (offsets per §1.6). Field names/offsets are §1.5.
 
 | Offset | Byte | Field (§1.5) | Contents (firmware comment, `MB_SETUPS.A:34-45`) |
@@ -1601,7 +1601,7 @@ the factory Setup #1 that `RESTOR` copies to `$2020..$202F`, region bytes
 | +12 | `$20` | `$13A8` | `$13C8` |
 | +13 | `$0C` | `$2790` | `$279C` |
 | +14 | `$C0` | `$4F38` | `$4FF8` |
-| +15 | `$00` | `$9FF0` (bit 13) | `$9FF0` |
+| +15 | `$00` | `$9FF0` (bit 15 set) | `$9FF0` |
 | +16 | `$27` | `$3FE1` (bit-15 wrap of `$9FF0`) | `$4008` (carry out of low byte) |
 | +17 | `$0C` | `$8010` | `$801C` |
 
