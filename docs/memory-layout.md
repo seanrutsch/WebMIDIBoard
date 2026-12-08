@@ -2103,3 +2103,50 @@ a factory restore; the numeric **06** is the *power-up* bad-checksum
 diagnostic (error #6, `MB_DIAGS.A:149-154`; §3) — the manual conflates the two
 paths. Panel text is `src`, the manual's wording `doc`; the §6.4 sentence is
 corrected in a step-10 source-doc fix.
+
+### 4.2.2 Addressing — 16-bit address + count, the safe range, no clamping, nibble packing
+
+This subsection concentrates the addressing rules that §4.1.2/§4.1.3 state
+per message, into one place.
+
+**Nibble packing (all edit families + the dump).** Every address, count, and
+data byte travels as two 4-bit MIDI data bytes, **most significant first** —
+2 wire bytes per memory byte:
+
+| Field | Wire form | Tag | Firmware ref (commit `2989d47`) / doc ref |
+| --- | --- | --- | --- |
+| address | 8 nibbles: high byte, then low byte; within each byte, high nibble first — shifted into one 16-bit word in `U0` | `src`+`doc` | shift-in, `MB_IOSUBS.A:395-405`; doc §6.4 ("4 nibbles = 16-bit") |
+| count | 8 nibbles, same order — one 16-bit word; `0` skips the data entirely | `src`+`doc` | count complete → state 12, `MB_IOSUBS.A:407-418`; zero-count, `:425-430`; doc §6.4 |
+| Write data | 2 nibbles per byte, high first — each completed byte is stored at once | `src`+`doc` | store, `MB_IOSUBS.A:431-440`; doc §6.4 ("2 nibbles per byte, high first") |
+| Read reply / dump payload | 2 nibbles per byte, high first | `src`+`doc` | `SENDNBB`, `MB_SENDSUBS.A:404-416`; doc §6.4 |
+
+**The "valid range" `$2000`–`$3FFF` is a doc claim, not a firmware check.**
+The firmware never bounds-checks the 16-bit address. The *only* address logic
+in the whole receive path is a high-byte re-map: when the address high byte is
+`$20`–`$3F` it is replaced with the NVRAM base byte (`SB #$20` + `AD #>NVRAM`,
+`MB_IOSUBS.A:407-418`), which is an **identity on the shipped long board**
+(`NVRAM = $2000`, §1.1) and would map `$20xx`–`$3Fxx` onto `$40xx`–`$5Fxx` on
+the un-shipped short board. Any other 16-bit address is read from or written
+to *verbatim* — there is **no clamping and no rejection** — and writes outside
+`$20xx`–`$3Fxx` additionally skip the Setup-memory checksum recalc (that flag
+is set only for the remapped range, `:407-418`; §4.1.3). `src`
+
+The manual names `$2000`–`$3FFF` the only safe region ("the only safe region;
+writes trigger checksum recalculation") and warns "do not write or read outside
+the Setup memory — unknown locations can crash the device": `$0000`–`$1FFF`
+operational memory / I/O, `$4000`–`$9FFF` undefined and revision-dependent,
+`$A000`–`$FFFF` read-only EPROMs (doc §6.4 address table). The app must clamp
+its *own* addresses to `$2000`–`$3FFF`; the device will not do it for you.
+`doc` (+`src` for the no-check statement)
+
+**Hex example** — read 4 bytes at `$2F00` (top page of the region), device
+MP2 = `$32`:
+
+`F0 07 32 4D 06 02 0F 00 00 00 00 00 04 F7`
+
+Address `$2F00` → nibbles `02 0F 00 00` (high byte first, MSB first within the
+byte); count `4` → `00 00 00 04`. The reply echoes those 8 nibbles in the
+Write frame (§4.1.2): `F0 07 32 4D 05 02 0F 00 00 00 00 00 04 … 8 data bytes …
+F7`. Note the round trip: the echoed address is the *post-re-map* address —
+identical here on the long board, but `$201F` on a short board would come back
+as `$401F`.
