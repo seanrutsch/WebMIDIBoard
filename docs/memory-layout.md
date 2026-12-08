@@ -925,7 +925,7 @@ P3 signed two's complement −99…+99).
 
 | Panel | Stored (dec) | Segment / note |
 | --- | --- | --- |
-| P2 = 0 (no program change — factory default); P3 = −99 | $61 signed for P3 (0 raw for P2) | min: raw |
+| P2 = 0 (no program change — factory default); P3 = −99 | $9D signed for P3 (0 raw for P2) | min: raw |
 | P2 = 64; P3 = 0 (factory defaults) | $40 for P2; $00 for P3 | interior: raw |
 | P2 = 128 (editor max); P3 = +99 | $80 for P2; $63 signed for P3 | max: raw |
 
@@ -1023,7 +1023,7 @@ Conversion both ways is the identity for every value and destination in this gro
 | Panel | Stored (dec) | Segment / note |
 | --- | --- | --- |
 | Button value 0 / pedal off-value 0 (factory defaults for most) | 0 ($00, bit 7 clear = momentary / map-LSB 0) | min: raw |
-| Button 1 off-value 127 / on-value 88 (factory) | $FF / $58 | interior: raw |
+| Button 1 off-value 127 / on-value 88 (factory) | $7F / $58 | interior: raw |
 | Button value 127 (max) — or 0/127-only when dest is a sequencer command | $FF (or the only legal pair 0/$FF) | max: raw |
 
 #### 2.4.15 Instrument — velocity map, pressure map, fixed velocity, A-N-O P45/P46/P47/P48
@@ -1106,7 +1106,7 @@ unit conversions of rows 9–10 already happened when values were edited.
 
 #### 2.4.19 Setup item add / delete / save-under-name (`SUEOAD`/`SUEODL*`/`SUEOSU`)
 
-Setup item slots (record +8..+15, §1.4/§1.5) hold **panel numbers verbatim**: main
+Setup item slots (record +0..+7, §1.4/§1.5) hold **panel numbers verbatim**: main
 instruments 1–89, auxiliary with bit 7 set (129–217), and 0 as the null marker.
 Every operation below writes numbers as-is; nothing converts.
 
