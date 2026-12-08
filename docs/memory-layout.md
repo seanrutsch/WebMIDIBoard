@@ -425,7 +425,7 @@ Decode (stored → panel): `panel = stored + 1` (`SVLG08`). Encode (panel → st
 | Panel | Stored (dec) | SREGLCM high bits (hex) | Segment / note |
 | --- | --- | --- | --- |
 | 1 (right pedal) | 0 | $00 | min: stored = panel − 1 |
-| 3 (Button 3) | 2 | $40 | interior: stored = panel − 1 |
+| 3 (Button 3) | 2 | $80 | interior: stored = panel − 1 |
 | 4 (Button 4 — factory default) | 3 | $C0 | max: stored = panel − 1 |
 
 #### 2.2.3 P22 — Latch mode (`SREGLCM` bits 3–5, `ARLTCHM`)
@@ -598,8 +598,8 @@ entry)** additionally sends a second byte carrying the value's LSB — the doc �
 
 | Stored | Function | Message sent (per `GCCDEST`/`SWTSEND` header comments) |
 | --- | --- | --- |
-| 122 | Pitch bend (bipolar) | `$E0` + MSB/LSB remapped: raw 0 → $00:$00, 128 → center $40:$00, 255 → $7F:$80 |
-| 123 | Channel pressure | `$D0` + raw value byte |
+| 122 | Pitch bend (bipolar) | `$E0` + LSB/MSB remapped: comment lists raw 0 → $00:$00, 128 → center $40:$00, 255 → $7F:$80 (actual code `MB_SENDSUBS.A:246-253` masks LSB `& $40`, sending `$40` then `$7F`) |
+| 123 | Channel pressure | `$D0` + 7-bit `raw >> 1` (`LSR A` at `MB_SENDSUBS.A:262`) |
 | 124 | Pitch bend up (unipolar) | `$E0` remapped: raw 0 → $40:$00, 128 → $60:$00 |
 | 125 | Pitch bend down (unipolar) | `$E0` remapped: raw 0 → $40:$00, 128 → $20:$00 |
 | 126–128 | Sequencer Start / Continue / Stop — **switch destinations only** | system-real-time `$FA`/`$FB`/`$FC`, sent **only if value ≥ $40** ("on"); nothing when the value is "off" |
