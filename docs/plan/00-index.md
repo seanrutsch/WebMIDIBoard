@@ -1,8 +1,9 @@
 # WebMIDIBoard Implementation Plan — Index
 
 Status: **planning only.** Written for coding agents with a ~60K-token context window. Each step
-below is a self-contained run with its own document, sized to fit comfortably in that window. Run
-steps in dependency order, **one PR per step**.
+below is a self-contained run with its own document, sized to fit comfortably in that window;
+hardware steps (`runbook` / `analysis` in the table) require the maintainer to run sessions
+against the real unit. Run steps in dependency order, **one PR per step**.
 
 ## What is being built
 
@@ -120,6 +121,9 @@ git -C WebMIDIBoard pull && git -C MIDIBoard_Source pull       # update existing
 
 0. Ensure both clones exist locally and are up to date (see Workspace setup).
 1. Read `docs/plan-status.md`; confirm the step's *Needs* are ticked. Stop if not.
+1b. If the step has a hardware precondition (stated in its Rules), verify the required
+    captures/reports exist in the repo; if not, add `awaiting hardware session` to
+    *Open questions* and stop. Never assume access to the unit.
 2. Read only the step file, its "Read first" list, and cited § sections.
 3. Branch `plan/<NN>-<slug>`; do the work in small commits — from step 7 on, one commit per *Commit
    checkpoint*, pushed every 2–3 commits, so progress survives context compaction (resume from
@@ -168,33 +172,46 @@ Every device fact (layout doc, schema entries, fixtures) carries one tag:
 
 | Tag | Meaning |
 | --- | --- |
-| `hw` | Confirmed on a real unit (none initially) |
-| `src` | Derived from v3.0 firmware source (local clone of `seanrutsch/MIDIBoard_Source`, e.g. `MB_STORAGE.A`; record the commit SHA) |
-| `doc` | Only stated in `docs/editing-capabilities.md` or the manuals |
+| `hw` | Confirmed on the real unit (captures in `test/fixtures/hw/`) |
+| `src` | Derived from v3.0 firmware in the local clone (with commit SHA) |
+| `doc` | Only stated in `docs/editing-capabilities.md` or manuals |
 
-Firmware source overrides docs. `doc`-only facts must not gate a destructive action without
+Precedence `hw` > `src` > `doc`; `doc`-only facts must not gate a destructive action without
 appearing in `docs/hardware-validation.md`.
 
 ## `docs/memory-layout.md` structure
 
 | Section | Built by step | Content |
 | --- | --- | --- |
-| 1 | 02 | Region and records: offsets, sizes, bank layout, item references |
-| 2.1–2.4 | 03–06 | Stored-vs-panel encodings: tempo; P20/P21/P22/P30; destination offsets; sweep + round-trip table |
-| 3.1–3.2 | 07–08 | Checksum; v2.x vs v3 detection |
-| 4.1–4.2 | 09–10 | SysEx header/messages; bulk dump, addressing, limits, chunk size |
-| 5.1–5.2 | 13–14 | Evidence audit + discrepancy log; unknowns, `doc`-only list, self-test |
+| 1 | 02 | Region and records: offsets, sizes, bank layout, item references (tags updated to `hw` by steps 23–25) |
+| 2.1–2.4 | 03–06 | Stored-vs-panel encodings: tempo; P20/P21/P22/P30; destination offsets; sweep + round-trip table (tags updated to `hw` by steps 23–25) |
+| 3.1–3.2 | 07–08 | Checksum; v2.x vs v3 detection (tags updated to `hw` by steps 23–25) |
+| 4.1–4.2 | 09–10 | SysEx header/messages; bulk dump, addressing, limits, chunk size (tags updated to `hw` by steps 23–25, and 50, 54 for Section 4.2) |
+| 5.1–5.2 | 28–29 | Evidence audit + discrepancy log; unknowns, `doc`-only list, self-test |
 
 ## Hardware gates
 
-| Gate | Requirement |
-| --- | --- |
-| G0 | (now) CI only: typecheck, unit tests, FakeTransport integration tests. Write path flagged "unverified". |
-| G1 | Unit available: read-only probe, 8192-byte read matches codecs, scratch-slot write + read-back. Captures committed as replay fixtures. |
-| G2 | Protect-switch behavior, ack timing, tuned chunk size. Removes the "unverified" flag. |
-| G3 | A/B preview restore, bulk write, factory restore. Unlocks full-support claims and the hardware-dependent items in steps 58–63. |
+| Gate | Requirement | Recorded by |
+| --- | --- | --- |
+| G1 | Read-only behavior verified on hardware: framing, checksum, layout, encodings, conformance | steps 25 and 45 |
+| G2 | Writes verified: scratch-slot write/verify/restore, protect behavior, ack timing, chunk size; unverified flag removed | step 50 |
+| G3 | Destructive operations verified: bulk write and factory restore | step 54 |
 
 If a gate fails, fix `docs/memory-layout.md` / the schema first, then the code.
+
+## Hardware sessions
+
+| Session | Runbook written by | Maintainer does | Analysis step |
+| --- | --- | --- | --- |
+| 1 read-only | 22 | captures baseline and differential dumps | 23–25 |
+| 1b conformance | 44 | runs read-only conformance, commits report | 45 |
+| 2 write | 49 | scratch-slot write test, timing, protect | 50 |
+| 3 destructive (optional) | 53 | bulk write, factory restore, restore backup | 54 |
+| 4 UI acceptance | 67 | edits via UI and compares front panel | maintainer records results |
+| 5 A/B preview | 69 | stop, unplug and tab-close during preview | maintainer records results |
+
+Files: `docs/hardware-sessions/` (runbooks, `reports/`, `panel-truth.md`), `test/fixtures/hw/`
+(committed captures), `backups/` (gitignored, never committed).
 
 ## Intended source layout
 
@@ -209,9 +226,13 @@ src/
   sync/        DeviceSession: read, verified write, protect flow, backup-first
   cache/       localStorage mirror, backup/import formats
   ui/          shell/ form/ setup-editor/ setup-params/ instrument/ master-params/
-               list-editor/ arp-list-editor/ monitor/
-test/fixtures/ factory image, second vector, matching .syx dumps (steps 11–12)
-docs/          memory-layout.md, plan-decisions.md, plan-status.md, hardware-validation.md
+               list-editor/ arp-list-editor/ monitor/ diagnostics/ (capture page, conformance runner, write-test panel)
+tools/         check-layout.mjs, analyze-session.mjs, diff-captures.mjs
+test/
+  contract/    transport contract suite
+  fixtures/    factory image, second vector, matching .syx dumps; hw/ (committed captures)
+docs/          memory-layout.md, plan-decisions.md, plan-status.md, hardware-validation.md,
+               hardware-sessions/ (runbooks, reports/, panel-truth.md)
 ```
 
 ## Shared contracts (target names; if you must differ, record it under *Deviations*)
@@ -222,9 +243,12 @@ docs/          memory-layout.md, plan-decisions.md, plan-status.md, hardware-val
 - `memory`: `decodeMemory(bytes) → DeviceMemory`, `encodeMemory(mem) → Uint8Array(8192)`.
 - `sysex`: `packNibbles`/`unpackNibbles`, `encodeBulkDump`/`decodeBulkDump`, `buildRead`/`buildWrite`,
   `parseAck`, `planWrites`, `SysexReassembler`.
-- `transport`: interface `MidiTransport { send, onMessage, onState, close }`; `WebMidiTransport`,
-  `FakeTransport`, `ReplayTransport`.
-- `sync`: `DeviceSession` (`connect`, `refresh`, `readAll`, and, from step 40, `writeRegions`).
+- `transport`: `MidiTransport { send, onMessage, onState, close }`; `WebMidiTransport`,
+  `MockTransport` (test helper), `recordTransport`, `ReplayTransport`, `FakeTransport`; session log
+  format documented in `docs/hardware-sessions/log-format.md`.
+- `sync`: `DeviceSession` (`connect`, `refresh`, `readAll`, `raw`; `memory` from step 42;
+  `writeRegions` from step 46).
+- `WRITE_VERIFIED_ON_HARDWARE` (constant; false until step 50) and `confirmBackup()` (step 48).
 
 ## Browser support
 
