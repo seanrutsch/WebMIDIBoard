@@ -51,7 +51,7 @@ counts are constants in `MIDIBORD.A`. Sections stack in declaration order.
 | Master param MP1 (`MRSCHAN`, remote setup-change channel) | $001E (30) | $201E | 1 | `src`+`doc` | `MB_STORAGE.A:MRSCHAN`; doc §4.3 |
 | Master param MP2 (`MSYSXID`, SysEx unit ID) | $001F (31) | $201F | 1 | `src`+`doc` | `MB_STORAGE.A:MSYSXID`; doc §4.3 |
 | Setups (99 records of 18 bytes) | $0020 (32) | $2020 | 99 × 18 = 1782, ends $2715 | `src`+`doc` | `MB_STORAGE.A:SETUPS..SETUPE`; `MIDIBORD.A:NSETUPS` |
-| MIDI lists, main bank (10 records of 30 bytes) | $0716 (1814) | $2716 | 300, ends $283F | `src`+`doc` | `MB_STORAGE.A:MLISTS..MLISTE`; `MIDIBORD.A:NMLISTS,NMLBYTS` |
+| MIDI lists, main bank (10 records of 30 bytes) | $0716 (1814) | $2716 | 300, ends $2841 | `src`+`doc` | `MB_STORAGE.A:MLISTS..MLISTE`; `MIDIBORD.A:NMLISTS,NMLBYTS` |
 | MIDI lists, auxiliary "A" bank (10) | $0842 (2114) | $2842 | 300, ends $296D | `src`+`doc` | second group after the first in `MB_STORAGE.A`; doc §2.1 |
 | Arpeggiator note lists (specialized MIDI-list variant) | same offsets as their list slot, main $2716 or aux $2842 | — | 30 (27 used fields, §1.5) | `src`+`doc` | `MB_ARPPEG.A:ARCAPTR`; doc §4.5 (distinguished by MLCHAN = 99) |
 | Instruments, main bank (89 records of 32 bytes) | $096E (2414) | $296E | 89 × 32 = 2848, ends $348D | `src`+`doc` | `MB_STORAGE.A:INSTRS..INSTRE`; `MIDIBORD.A:NINSTR` |
@@ -104,7 +104,7 @@ Each setup's `SINSTRS` field holds 8 reference bytes, one per positional item sl
 | whole byte `0x00` | empty slot (NULL) |
 | bit 7 | bank: `1` = auxiliary "A" group, `0` = main |
 | bits 6–0 = 1..89 | instrument (A-prefixed if bit 7 set: A1–A89 = `$81..$D9`) |
-| bits 6–0 = 90..99 | MIDI list (A-prefixed if bit 7 set: A90–A99 = `$85A..$863`) |
+| bits 6–0 = 90..99 | MIDI list (A-prefixed if bit 7 set: A90–A99 = `$DA..$E3`) |
 
 `INSCLSS` classifies a non-zero byte: bit 7 selects the group, then `<90` = instrument
 else list (the auxiliary thresholds `218`/`227` are the bit-7 forms of 90/99). The
@@ -186,13 +186,13 @@ Worked examples (absolute offsets):
 
 | Record | Formula evaluation | Absolute start | Absolute span |
 | --- | --- | --- | --- |
-| Setup 1 | $2020 + 0×18 | $2020 | $2020..$202F |
+| Setup 1 | $2020 + 0×18 | $2020 | $2020..$2031 |
 | Setup 99 | $2020 + 98×18 = $2020+$06E4 | $2704 | $2704..$2715 |
 | Instrument 1 (main) | $296E + 0×32 | $296E | $296E..$298D |
 | Instrument 89 (main) | $296E + 88×32 = $296E+$0B00 | $346E | $346E..$348D |
 | Instrument A89 (aux) | $348E + 88×32 = $348E+$0B00 | $3F8E | $3F8E..$3FAD |
-| List 1 (number 90, main) | $2716 + 0×30 | $2716 | $2716..$2735 |
-| List 99 (main) | $2716 + 9×30 = $2716+$010E | $2824 | $2824..$283F |
+| List 1 (number 90, main) | $2716 + 0×30 | $2716 | $2716..$2733 |
+| List 99 (main) | $2716 + 9×30 = $2716+$010E | $2824 | $2824..$2841 |
 | List A99 (aux) | $2842 + 9×30 = $2842+$010E | $2950 | $2950..$296D |
 
 ### 1.7 Discrepancy log (doc vs source)
@@ -425,7 +425,7 @@ Decode (stored → panel): `panel = stored + 1` (`SVLG08`). Encode (panel → st
 | Panel | Stored (dec) | SREGLCM high bits (hex) | Segment / note |
 | --- | --- | --- | --- |
 | 1 (right pedal) | 0 | $00 | min: stored = panel − 1 |
-| 3 (Button 3) | 2 | $40 | interior: stored = panel − 1 |
+| 3 (Button 3) | 2 | $80 | interior: stored = panel − 1 |
 | 4 (Button 4 — factory default) | 3 | $C0 | max: stored = panel − 1 |
 
 #### 2.2.3 P22 — Latch mode (`SREGLCM` bits 3–5, `ARLTCHM`)
@@ -598,8 +598,8 @@ entry)** additionally sends a second byte carrying the value's LSB — the doc �
 
 | Stored | Function | Message sent (per `GCCDEST`/`SWTSEND` header comments) |
 | --- | --- | --- |
-| 122 | Pitch bend (bipolar) | `$E0` + MSB/LSB remapped: raw 0 → $00:$00, 128 → center $40:$00, 255 → $7F:$80 |
-| 123 | Channel pressure | `$D0` + raw value byte |
+| 122 | Pitch bend (bipolar) | `$E0` + LSB/MSB remapped: comment lists raw 0 → $00:$00, 128 → center $40:$00, 255 → $7F:$80 (actual code `MB_SENDSUBS.A:246-253` masks LSB `& $40`, sending `$40` then `$7F`) |
+| 123 | Channel pressure | `$D0` + 7-bit `raw >> 1` (`LSR A` at `MB_SENDSUBS.A:262`) |
 | 124 | Pitch bend up (unipolar) | `$E0` remapped: raw 0 → $40:$00, 128 → $60:$00 |
 | 125 | Pitch bend down (unipolar) | `$E0` remapped: raw 0 → $40:$00, 128 → $20:$00 |
 | 126–128 | Sequencer Start / Continue / Stop — **switch destinations only** | system-real-time `$FA`/`$FB`/`$FC`, sent **only if value ≥ $40** ("on"); nothing when the value is "off" |
@@ -925,7 +925,7 @@ P3 signed two's complement −99…+99).
 
 | Panel | Stored (dec) | Segment / note |
 | --- | --- | --- |
-| P2 = 0 (no program change — factory default); P3 = −99 | $61 signed for P3 (0 raw for P2) | min: raw |
+| P2 = 0 (no program change — factory default); P3 = −99 | $9D signed for P3 (0 raw for P2) | min: raw |
 | P2 = 64; P3 = 0 (factory defaults) | $40 for P2; $00 for P3 | interior: raw |
 | P2 = 128 (editor max); P3 = +99 | $80 for P2; $63 signed for P3 | max: raw |
 
@@ -1023,7 +1023,7 @@ Conversion both ways is the identity for every value and destination in this gro
 | Panel | Stored (dec) | Segment / note |
 | --- | --- | --- |
 | Button value 0 / pedal off-value 0 (factory defaults for most) | 0 ($00, bit 7 clear = momentary / map-LSB 0) | min: raw |
-| Button 1 off-value 127 / on-value 88 (factory) | $FF / $58 | interior: raw |
+| Button 1 off-value 127 / on-value 88 (factory) | $7F / $58 | interior: raw |
 | Button value 127 (max) — or 0/127-only when dest is a sequencer command | $FF (or the only legal pair 0/$FF) | max: raw |
 
 #### 2.4.15 Instrument — velocity map, pressure map, fixed velocity, A-N-O P45/P46/P47/P48
@@ -1106,7 +1106,7 @@ unit conversions of rows 9–10 already happened when values were edited.
 
 #### 2.4.19 Setup item add / delete / save-under-name (`SUEOAD`/`SUEODL*`/`SUEOSU`)
 
-Setup item slots (record +8..+15, §1.4/§1.5) hold **panel numbers verbatim**: main
+Setup item slots (record +0..+7, §1.4/§1.5) hold **panel numbers verbatim**: main
 instruments 1–89, auxiliary with bit 7 set (129–217), and 0 as the null marker.
 Every operation below writes numbers as-is; nothing converts.
 
@@ -1572,7 +1572,7 @@ rotation would be `10 × $FF = $09F6` ≠ `$FB04` — the rotation is what makes
 #### 3.4.2 Record-sized block: factory Setup #1 (18 bytes) — tags `src`
 
 Byte values are the first record of `FASETUP`, `MB_SETUPS.A:34-45` (`src`) —
-the factory Setup #1 that `RESTOR` copies to `$2020..$202F`, region bytes
+the factory Setup #1 that `RESTOR` copies to `$2020..$2031`, region bytes
 32–49 (offsets per §1.6). Field names/offsets are §1.5.
 
 | Offset | Byte | Field (§1.5) | Contents (firmware comment, `MB_SETUPS.A:34-45`) |
@@ -1601,7 +1601,7 @@ the factory Setup #1 that `RESTOR` copies to `$2020..$202F`, region bytes
 | +12 | `$20` | `$13A8` | `$13C8` |
 | +13 | `$0C` | `$2790` | `$279C` |
 | +14 | `$C0` | `$4F38` | `$4FF8` |
-| +15 | `$00` | `$9FF0` (bit 13) | `$9FF0` |
+| +15 | `$00` | `$9FF0` (bit 15 set) | `$9FF0` |
 | +16 | `$27` | `$3FE1` (bit-15 wrap of `$9FF0`) | `$4008` (carry out of low byte) |
 | +17 | `$0C` | `$8010` | `$801C` |
 
