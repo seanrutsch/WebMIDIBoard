@@ -2006,3 +2006,100 @@ fact is tagged `src`/`doc` against commit `2989d47` or doc §6.2/§6.4; the one
 firmware-vs-manual discrepancy found (protect gating of SysEx writes / 40 err
 over the wire) is logged above and corrected in §6.2; bulk-dump payload layout
 and the full addressing rules are deferred to step 10 as specified.
+
+### 4.2 Bulk dump, addressing, limits, chunk size (step 10)
+
+This step completes §4: the bulk Setup-memory dump/load message (both
+directions), the full addressing rules for the §4.1 edit messages, the size
+and timing limits visible in the firmware, and a recommended default write
+chunk size for the app. Facts are tagged `src`/`doc` as in §4.1; the manual
+source is `docs/editing-capabilities.md` §6.4.
+
+### 4.2.1 Bulk dump — the whole region in one SysEx message, both ways
+
+The bulk dump is the only message that carries the entire 8192-byte
+Setup-memory region — the 16384 "nybblized" data bytes of doc §6.4. It is
+**panel-initiated in both directions**: the device *sends* it when **TO
+CASSETTE** is pressed while MIDI IN (merge) is active, and *receives* it when
+**FROM CASSETTE** is pressed. `src` — the two button links, `MB_EDIT.A:81-99`;
+the SysEx command dispatch (§4.1.1) accepts only `06` and `05`, so **no host
+message can start a dump or a load** (`MB_IOSUBS.A:419-423`). Consequence for
+the app: "read all" must be a Read `06` of the whole region and "write all" a
+Write `05` of the whole region (§4.2.3/§4.2.4); the panel dump path matters
+only to humans and to other MIDI hardware on the board's port.
+
+**Send layout (device → host, fixed 16390 bytes on the wire):**
+
+| Bytes | Name | Value | Tag | Firmware ref (commit `2989d47`) / doc ref |
+| --- | --- | --- | --- | --- |
+| 1–5 | header, type `07` (bulk dump) | `F0 07 <MP2> 4D 07` — the current Master Parameter 2 substituted for `$FE` by `SENDHDR` (§4.1.1) | `src`+`doc` | `HDRDUMP`, `MB_SENDSUBS.A:440`; substitution, `:428-437`; doc §6.4 |
+| 6 … 16389 | region data — one memory byte per two data bytes, **high nibble first** | all 8192 bytes `$2000`–`$3FFF` in order: the §1.2 parameter layout, the 76 unused tail bytes, and `KMSIID`/`NVRCSUM` (§3) — the header carries no address or count, so the dump is always the whole region | `src`+`doc` | `MIDUMP` loop `NVRAM`…`ENVRAM+1` (last byte `$3FFF`), `MB_IOSUBS.A:105-117`; nibble send, `SENDNBB`, `MB_SENDSUBS.A:404-416`; doc §6.4 |
+| 16390 | EOX | `$F7` | `src`+`doc` | `MB_IOSUBS.A:118-121`; doc §6.4 |
+
+That is exactly the v3 wire size of §3.5 (16390 bytes; a v2.x file is the same
+header + 8192 nibbles + EOX = 8198 bytes).
+
+**Send pacing and behavior.** Before starting, the device lights TO CASSETTE
+and flushes any pending received MIDI first (`MB_IOSUBS.A:94-98`), then walks
+the region: one scan sync (`SPSYNC`, the 1.5 ms Timer-2 period — §4.1.1) plus
+a display refresh *per byte*, then that byte's two nibbles (`:105-111`). A
+full dump therefore streams at 2 bytes per 1.5 ms ≈ 1333 bytes/s; the source
+comment says "ABOUT 12 SECONDS" (`MB_IOSUBS.A:84-88`), matching doc §6.4's
+"≈ 12 s". `src`+`doc` While running, the display reads `"MI dI  d UMP"`
+(`MMDIDMP`, `MB_DISPSUBS.A:492`). SHIFT+CANCEL aborts: the in-loop cancel check
+(`:107-109`) ends the message with an early EOX and the display briefly reads
+`"CA nC EL LEd"` (`MCANCLD`, `MB_DISPSUBS.A:504`) — so a cancelled file on the
+wire is a *truncated* SysEx, and the source warns a reloaded incomplete file
+will be rejected (`:88-89`); the app's defense is the §3.5 length rule
+(16384/8192 data bytes or `malformed`). No handshake and no Ack accompany the
+dump (doc §6.4 "no protocol or handshake"; `src`: nothing but the one message
+is ever sent); the device then re-initializes its receiver (`MINPREP`, `:131`),
+discarding anything queued mid-dump.
+
+**Hex example (tiny region).** The device always sends the full 8192-byte
+region — there is no size field — so this example shows the *same* 5-byte
+header + EOX over a hypothetical 4-byte region (bytes `$2000`–`$2003` =
+`$02 $01 $81 $03`), device MP2 = `$32`:
+
+`F0 07 32 4D 07 00 02 00 01 08 01 00 03 F7`
+
+18 bytes on the wire; the real v3 dump is `F0 07 <MP2> 4D 07 <16384 nibbles>
+F7` = 16390 bytes — the nibble pattern above, repeated for every byte from
+`$2000` through `$3FFF`.
+
+**Receive (host → device, FROM CASSETTE).** `MILOAD` (`MB_IOSUBS.A:156-198`)
+lights FROM CASSETTE, displays `"MI dI  L oAd"` (`MMDILOD`,
+`MB_DISPSUBS.A:493`), requires the memory write-protect switch off or the user
+to unprotect (the `RAMPROT` flow of §4.1.5), displays `"   WA It InG"`
+(`MWAITNG`, `:499`), and waits in a scan-synced loop. The wait rides the same
+`MIMERGE` receive path as §4.1.1: when the 5-byte dump header matches
+byte-at-a-time against the `MBSXHDR` table `$07 $00 $4D $07`
+(`MB_IOSUBS.A:502`, with the §4.1.1 unit-ID rules), the load pointer is set to
+the region base (`MOVWI NVRAM,U0`, `:335`) and the display switches to
+`"   Lo Ad InG"` (`MMDILDG`, `:337-338`); **each data byte is then stored
+immediately** — high nibble shifted to the top, low nibble OR'd in, `STA (U0)`,
+pointer auto-increments (`MIMRGX7`/`MIMRGX8`, `:342-350`) — while also being
+re-sent on MIDI Out like every received SysEx byte (§4.1.4). There is no
+whole-message buffer: a load streams into NVRAM byte by byte.
+
+When the stream ends, the loader checks where the store pointer stopped —
+success is decided **by length alone** (the dump header has no count field;
+`MB_IOSUBS.A:176-178, 188-189`):
+
+| Stream length | Verdict | Panel display | Then |
+| --- | --- | --- | --- |
+| exactly 8192 bytes (16384 nibbles) | v3 load — `NVRCKSC` verifies `NVRCSUM` (§3.1) | good: `"SU CC ES FUL"` (`MSUCESS`, `MB_DISPSUBS.A:495`) · bad: `"CH SM    bAd"` (`MCSMBAD`, `:496`) | good: done · bad: factory-restore prompt (`RESTOR`) |
+| exactly 4096 bytes (8192 nibbles) | v2.x load (detected per §3.5) | `"SU CC ES FUL"` (`:495`) | in-place `NVRCVRT` conversion to v3 (§3.5.2) |
+| any other length — including a cancelled/aborted dump | bad load | `"Lo Ad    bAd"` (`MLODBAD`, `:497`) | factory-restore prompt (`RESTOR`) |
+
+`src` — the full flow, `MB_IOSUBS.A:156-198`; good outcomes use `MSGTMP`
+(temporary display), bad outcomes `MSGACK` (display, then wait for the user to
+dismiss — the §4.1.5 flow).
+
+**Discrepancy** (doc §6.4 vs firmware, commit `2989d47`): the manual says a
+load whose checksum doesn't match "displays `06 err`". The *load* path displays
+the text string `"CH SM    bAd"` (`MCSMBAD`, `MB_DISPSUBS.A:496`) and prompts
+a factory restore; the numeric **06** is the *power-up* bad-checksum
+diagnostic (error #6, `MB_DIAGS.A:149-154`; §3) — the manual conflates the two
+paths. Panel text is `src`, the manual's wording `doc`; the §6.4 sentence is
+corrected in a step-10 source-doc fix.
