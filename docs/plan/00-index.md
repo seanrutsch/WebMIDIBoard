@@ -13,78 +13,89 @@ Vitest, vanilla DOM, zero runtime dependencies, GPL v3.
 
 ## Steps
 
-Phases: 0 decisions + layout spike (1–15) · 1 toolchain (16–19) · 2 domain core (20–34) ·
-3 transport and sync (35–45) · 4 UI (46–57) · 5 optional follow-ups (58–63).
-Steps 2–14 build `docs/memory-layout.md` in small pieces; steps 11–12 build the test fixtures.
+Phases: 0 layout spike (1–10, done) · 1 toolchain (11–14) · 2 wire format + hardware contact (15–30) · 3 domain core (31–42) ·
+4 fake device, write path, cache (43–54) · 5 UI (55–67) · 6 optional follow-ups (68–73).
+Steps 2–10 build `docs/memory-layout.md` in small pieces (§1–§4) and steps 28–29 audit it (§5); steps 26–27 build the test fixtures.
 
-| Step | File | Title | Phase | Needs |
-| --- | --- | --- | --- | --- |
-| 01 | `01-decisions.md` | Record decisions (defaults approved) | 0 | — |
-| 02 | `02-layout-record-inventory.md` | Layout A: record inventory and offsets | 0 | — |
-| 03 | `03-layout-enc-tempo.md` | Layout B1: tempo (P26) encoding | 0 | 2 |
-| 04 | `04-layout-enc-simple-params.md` | Layout B2: P20/P21/P22/P30 encodings | 0 | 2 |
-| 05 | `05-layout-enc-destinations.md` | Layout B3: MIDI-destination offset encodings | 0 | 2 |
-| 06 | `06-layout-enc-sweep.md` | Layout B4: firmware sweep and round-trip table | 0 | 3, 4, 5 |
-| 07 | `07-layout-checksum.md` | Layout C1: dump checksum | 0 | 2 |
-| 08 | `08-layout-dump-versions.md` | Layout C2: v2.x vs v3 dump detection | 0 | 7 |
-| 09 | `09-layout-sysex-messages.md` | Layout D1: SysEx header and message layouts | 0 | 2 |
-| 10 | `10-layout-sysex-dump-limits.md` | Layout D2: bulk dump, addressing, limits, chunk size | 0 | 9 |
-| 11 | `11-fixtures-factory.md` | Fixtures A: generator + factory image | 0 | 2–10 |
-| 12 | `12-fixtures-vector2.md` | Fixtures B: second test vector | 0 | 11 |
-| 13 | `13-layout-audit-tags.md` | Layout audit A: tags and discrepancy log | 0 | 2–12 |
-| 14 | `14-layout-audit-unknowns.md` | Layout audit B: unknowns, doc-only list, self-test | 0 | 13 |
-| 15 | `15-hardware-validation-checklist.md` | Hardware-validation checklist | 0 | 14 |
-| 16 | `16-package-json.md` | package.json | 1 | 1 |
-| 17 | `17-tsconfig-and-vite.md` | tsconfig, Vite config, .gitignore | 1 | 16 |
-| 18 | `18-ci.md` | CI typecheck and test jobs | 1 | 17 |
-| 19 | `19-docs-sync.md` | README / AGENTS / CONTRIBUTING / CHANGELOG sync | 1 | 18 |
-| 20 | `20-schema-core.md` | Schema A: descriptor type, Master params, list fields | 2 | 14, 18 |
-| 21 | `21-schema-setup.md` | Schema B: Setup parameters P1–P30 | 2 | 20 |
-| 22 | `22-schema-instrument-a.md` | Schema C: Instrument params, first groups | 2 | 21 |
-| 23 | `23-schema-instrument-b.md` | Schema D: Instrument params, remaining groups | 2 | 22 |
-| 24 | `24-model-types.md` | Model types | 2 | 23 |
-| 25 | `25-factory-instrument-and-setup-default.md` | Factory A: Instrument 1 and default Setup | 2 | 24 |
-| 26 | `26-factory-setups-and-builder.md` | Factory B: Setups 1–11 and memory builder | 2 | 25 |
-| 27 | `27-validation-ranges.md` | Validation A: schema-driven range engine | 2 | 24 |
-| 28 | `28-validation-rules.md` | Validation B: cross-field rules (42–45, 56) | 2 | 27 |
-| 29 | `29-codecs-setup-master.md` | Codecs A: Setup and Master records | 2 | 26, 28 |
-| 30 | `30-codecs-instrument-lists.md` | Codecs B: Instrument and list records | 2 | 29 |
-| 31 | `31-codecs-aggregate.md` | Codecs C: full-memory encode/decode vs fixtures | 2 | 30 |
-| 32 | `32-sysex-nibbles-dump.md` | SysEx A: nibbles, bulk dump, checksum, v2 detection | 2 | 31 |
-| 33 | `33-sysex-messages.md` | SysEx B: Read/Write/Ack builders and write planner | 2 | 32 |
-| 34 | `34-sysex-reassembler.md` | SysEx C: incoming-message reassembler | 2 | 33 |
-| 35 | `35-transport-fake.md` | Transport A: interface, FakeTransport, contract suite | 3 | 34 |
-| 36 | `36-transport-webmidi.md` | Transport B: WebMidiTransport | 3 | 35 |
-| 37 | `37-transport-replay.md` | Transport C: ReplayTransport and recorder | 3 | 35 |
-| 38 | `38-sync-read.md` | Sync A: read-only DeviceSession | 3 | 35 |
-| 39 | `39-sync-viewer.md` | Sync B: minimal viewer and dump download | 3 | 38 |
-| 40 | `40-write-chunked.md` | Write A: chunked, ack-gated writeRegions | 3 | 38 |
-| 41 | `41-write-verify-protect.md` | Write B: verify-after-write and protect flow | 3 | 40 |
-| 42 | `42-write-backup-gate.md` | Write C: backup-first and unverified gate | 3 | 41 |
-| 43 | `43-cache-mirror.md` | Cache A: localStorage mirror | 3 | 38 |
-| 44 | `44-cache-formats.md` | Cache B: backup/import formats | 3 | 43 |
-| 45 | `45-factory-restore.md` | Cache C: factory restore | 3 | 42, 44 |
-| 46 | `46-shell.md` | UI A: shell, status bar, navigation, port pickers | 4 | 39 |
-| 47 | `47-draft-and-guard.md` | UI B: draft buffer and unsaved-changes guard | 4 | 46 |
-| 48 | `48-form-renderer.md` | UI C: schema-driven form renderer | 4 | 47 |
-| 49 | `49-setup-editor.md` | Setup editor | 4 | 48 (saving: 40–42) |
-| 50 | `50-setup-splits-sliders.md` | Setup params A: splits and sliders | 4 | 49 |
-| 51 | `51-setup-arp-group.md` | Setup params B: arpeggiator group P20–P30 | 4 | 50 |
-| 52 | `52-instrument-picker-core.md` | Instrument editor A: picker and core groups | 4 | 48 (saving: 40–42) |
-| 53 | `53-instrument-controllers.md` | Instrument editor B: controllers and buttons | 4 | 52 |
-| 54 | `54-instrument-save-flows.md` | Instrument editor C: clone, overwrite, guards | 4 | 53 |
-| 55 | `55-master-params-editor.md` | Master parameters editor | 4 | 48 (saving: 40–42) |
-| 56 | `56-midi-list-editor.md` | MIDI list editor | 4 | 48 (saving: 40–42) |
-| 57 | `57-arp-list-editor.md` | Arpeggiator note list editor | 4 | 48 (saving: 40–42) |
-| 58 | `58-ab-journal.md` | A/B preview A: crash-safe journal | 5 | 42, 54, gate G3 |
-| 59 | `59-ab-preview.md` | A/B preview B: preview writer and UI | 5 | 58 |
-| 60 | `60-live-monitor.md` | Live MIDI monitor | 5 | 37 |
-| 61 | `61-arp-preview.md` | In-browser arpeggiator preview | 5 | 51 |
-| 62 | `62-convenience-tools.md` | PC sender and bin-bank grids | 5 | 48 |
-| 63 | `63-help-content.md` | Known-device-behaviors help | 5 | 48 |
+| Step | File | Title | Phase | Needs | HW |
+| --- | --- | --- | --- | --- | --- |
+| 01 | `01-decisions.md` | Record decisions (defaults approved) | 0 | — | — |
+| 02 | `02-layout-record-inventory.md` | Layout A: record inventory and offsets | 0 | — | — |
+| 03 | `03-layout-enc-tempo.md` | Layout B1: tempo (P26) encoding | 0 | 2 | — |
+| 04 | `04-layout-enc-simple-params.md` | Layout B2: P20/P21/P22/P30 encodings | 0 | 2 | — |
+| 05 | `05-layout-enc-destinations.md` | Layout B3: MIDI-destination offset encodings | 0 | 2 | — |
+| 06 | `06-layout-enc-sweep.md` | Layout B4: firmware sweep and round-trip table | 0 | 3, 4, 5 | — |
+| 07 | `07-layout-checksum.md` | Layout C1: dump checksum | 0 | 2 | — |
+| 08 | `08-layout-dump-versions.md` | Layout C2: v2.x vs v3 dump detection | 0 | 7 | — |
+| 09 | `09-layout-sysex-messages.md` | Layout D1: SysEx header and message layouts | 0 | 2 | — |
+| 10 | `10-layout-sysex-dump-limits.md` | Layout D2: bulk dump, addressing, limits, chunk size | 0 | 9 | — |
+| 11 | `11-package-json.md` | package.json | 1 | 1 | — |
+| 12 | `12-tsconfig-and-vite.md` | tsconfig, Vite config, .gitignore | 1 | 11 | — |
+| 13 | `13-ci.md` | CI typecheck and test jobs | 1 | 12 | — |
+| 14 | `14-docs-sync.md` | README / AGENTS / CONTRIBUTING / CHANGELOG sync | 1 | 13 | — |
+| 15 | `15-sysex-nibbles-dump.md` | SysEx A: nibbles, bulk dump, checksum, v2 detection | 2 | 10, 13 | — |
+| 16 | `16-sysex-messages.md` | SysEx B: Read/Write/Ack builders and write planner | 2 | 15 | — |
+| 17 | `17-sysex-reassembler.md` | SysEx C: incoming-message reassembler | 2 | 16 | — |
+| 18 | `18-transport-webmidi.md` | Transport A: interface and WebMidiTransport | 2 | 17 | — |
+| 19 | `19-transport-replay.md` | Transport B: session recorder and ReplayTransport | 2 | 18 | — |
+| 20 | `20-sync-read.md` | Sync A: read-only DeviceSession (raw bytes) | 2 | 19 | — |
+| 21 | `21-capture-page.md` | Capture page: read-only hardware tool | 2 | 20 | — |
+| 22 | `22-hw-runbook-1.md` | HW 1: read-only session runbook and capture manifest | 2 | 14, 21 | runbook |
+| 23 | `23-hw-analysis-framing.md` | HW 1A: verify framing, checksum, versions on hardware | 2 | 22 + session 1 captures | analysis |
+| 24 | `24-hw-analysis-records.md` | HW 1B: verify record layout on hardware | 2 | 23 | analysis |
+| 25 | `25-hw-analysis-encodings.md` | HW 1C: verify encodings on hardware | 2 | 24 | analysis |
+| 26 | `26-fixtures-factory.md` | Fixtures A: firmware factory image + hardware capture catalog | 2 | 25 | — |
+| 27 | `27-fixtures-vector2.md` | Fixtures B: second test vector | 2 | 26 | — |
+| 28 | `28-layout-audit-tags.md` | Layout audit A: tags and discrepancy log | 2 | 27 | — |
+| 29 | `29-layout-audit-unknowns.md` | Layout audit B: unknowns, doc-only list, self-test | 2 | 28 | — |
+| 30 | `30-hardware-verification-matrix.md` | Hardware verification matrix | 2 | 29 | — |
+| 31 | `31-schema-core.md` | Schema A: descriptor type, Master params, list fields | 3 | 13, 30 | — |
+| 32 | `32-schema-setup.md` | Schema B: Setup parameters P1–P30 | 3 | 31 | — |
+| 33 | `33-schema-instrument-a.md` | Schema C: Instrument params, first groups | 3 | 32 | — |
+| 34 | `34-schema-instrument-b.md` | Schema D: Instrument params, remaining groups | 3 | 33 | — |
+| 35 | `35-model-types.md` | Model types | 3 | 34 | — |
+| 36 | `36-factory-instrument-and-setup-default.md` | Factory A: Instrument 1 and default Setup | 3 | 35 | — |
+| 37 | `37-factory-setups-and-builder.md` | Factory B: Setups 1–11 and memory builder | 3 | 36 | — |
+| 38 | `38-validation-ranges.md` | Validation A: schema-driven range engine | 3 | 35 | — |
+| 39 | `39-validation-rules.md` | Validation B: cross-field rules (42–45, 56) | 3 | 38 | — |
+| 40 | `40-codecs-setup-master.md` | Codecs A: Setup and Master records | 3 | 37, 39 | — |
+| 41 | `41-codecs-instrument-lists.md` | Codecs B: Instrument and list records | 3 | 40 | — |
+| 42 | `42-codecs-aggregate.md` | Codecs C: full-memory encode/decode vs fixtures and hardware dump | 3 | 41 | — |
+| 43 | `43-transport-fake.md` | FakeTransport and contract suite | 4 | 42 | — |
+| 44 | `44-conformance-runner.md` | Conformance runner (read-only, real device) | 4 | 43, 21 | — |
+| 45 | `45-fake-alignment.md` | HW: align FakeTransport with conformance report | 4 | 44 + conformance report | analysis |
+| 46 | `46-write-chunked.md` | Write A: chunked, ack-gated writeRegions | 4 | 45 | — |
+| 47 | `47-write-verify-protect.md` | Write B: verify-after-write and protect flow | 4 | 46 | — |
+| 48 | `48-write-backup-gate.md` | Write C: backup-first and hardware-verified flag | 4 | 47 | — |
+| 49 | `49-write-test-panel.md` | Write-test panel and HW session 2 runbook | 4 | 48, 30 | runbook |
+| 50 | `50-hw-analysis-write.md` | HW 2: analyze write session, tune chunk size, enable writes | 4 | 49 + session 2 results | analysis |
+| 51 | `51-cache-mirror.md` | Cache A: localStorage mirror | 4 | 20, 42 | — |
+| 52 | `52-cache-formats.md` | Cache B: backup/import formats | 4 | 51 | — |
+| 53 | `53-factory-restore.md` | Cache C: factory restore and HW session 3 runbook | 4 | 48, 52 | runbook |
+| 54 | `54-hw-analysis-restore.md` | HW 3: analyze bulk-write and factory-restore session | 4 | 53 + session 3 results | analysis |
+| 55 | `55-shell.md` | UI A: shell, status bar, navigation, port pickers | 5 | 48 | — |
+| 56 | `56-draft-and-guard.md` | UI B: draft buffer and unsaved-changes guard | 5 | 55 | — |
+| 57 | `57-form-renderer.md` | UI C: schema-driven form renderer | 5 | 56 | — |
+| 58 | `58-setup-editor.md` | Setup editor | 5 | 57 (saving: 50) | — |
+| 59 | `59-setup-splits-sliders.md` | Setup params A: splits and sliders | 5 | 58 | — |
+| 60 | `60-setup-arp-group.md` | Setup params B: arpeggiator group P20–P30 | 5 | 59 | — |
+| 61 | `61-instrument-picker-core.md` | Instrument editor A: picker and core groups | 5 | 57 (saving: 50) | — |
+| 62 | `62-instrument-controllers.md` | Instrument editor B: controllers and buttons | 5 | 61 | — |
+| 63 | `63-instrument-save-flows.md` | Instrument editor C: clone, overwrite, guards | 5 | 62 | — |
+| 64 | `64-master-params-editor.md` | Master parameters editor | 5 | 57 (saving: 50) | — |
+| 65 | `65-midi-list-editor.md` | MIDI list editor | 5 | 57 (saving: 50) | — |
+| 66 | `66-arp-list-editor.md` | Arpeggiator note list editor | 5 | 57 (saving: 50) | — |
+| 67 | `67-hw-ui-acceptance.md` | HW 4: UI acceptance session runbook | 5 | 50, 58–66 | runbook |
+| 68 | `68-ab-journal.md` | A/B preview A: crash-safe journal | 6 | 50, 63, 54 | — |
+| 69 | `69-ab-preview.md` | A/B preview B: preview writer and UI | 6 | 68 | — |
+| 70 | `70-live-monitor.md` | Live MIDI monitor | 6 | 19 | — |
+| 71 | `71-arp-preview.md` | In-browser arpeggiator preview | 6 | 60 | — |
+| 72 | `72-convenience-tools.md` | PC sender and bin-bank grids | 6 | 57 | — |
+| 73 | `73-help-content.md` | Known-device-behaviors help | 6 | 57 | — |
 
-"Saving: 40–42" means the editor can be built and tested against drafts earlier, but its Save action
-needs the write path (steps 40–42); until then Save is disabled with an explanatory note.
+`saving: 50` means the editor can be built and tested against drafts earlier, but
+its Save action needs the verified write path (steps 46–50); until step 50 sets `WRITE_VERIFIED_ON_HARDWARE`, Save is
+disabled with an explanatory note (or enabled only with `?unverified-writes=1`).
 
 ## Workspace setup (every run)
 
