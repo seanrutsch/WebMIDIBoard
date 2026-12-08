@@ -1860,12 +1860,14 @@ message type `06`, then eight data nibbles, then EOX:
 
 **Hex example** — read one byte, MP2 at `$201F`, device MP2 = `$32`:
 
-`F0 07 32 4D 06 20 1F 00 01 F7`
+`F0 07 32 4D 06 02 00 01 0F 00 00 00 01 F7`
 
 **The reply is framed as a Write Memory message.** On EOX the device sends
 the `HDRWMEM` header — `$F0 $07 <MP2> $4D $05` (`MB_SENDSUBS.A:441`; `$FE`
-substituted per §4.1.1) — then echoes the address and count exactly as
-received (8 nibbles from `U0`, i.e. *not* re-mapped —
+substituted per §4.1.1) — then sends the 8 address and count nibbles from
+`U0,Y` for `Y = 3..0` (`U1+1`, `U1`, `U0+1`, `U0` per `MB_STORAGE.A:182-183`,
+after `U1+1` has been re-mapped to `>NVRAM` at `MB_IOSUBS.A:415-418`, which
+is an identity on the shipped long board where `NVRAM = $2000` —
 `MB_IOSUBS.A:458-462`), then each requested memory byte as two MIDI data
 nibbles, **high nibble first** (`SENDNBB`, `MB_SENDSUBS.A:410-416`), and
 finally `$F7`. Doc §6.4 states the same ("device answers a read request with
@@ -1873,7 +1875,7 @@ a Write Memory message").
 
 **Hex example of the reply** to the read above (stored value `$32`):
 
-`F0 07 32 4D 05 20 1F 00 01 32 F7`
+`F0 07 32 4D 05 02 00 01 0F 00 00 00 01 03 02 F7`
 
 A count of `0` produces just the header plus the echoed address/count nibbles
 and `$F7`, with no data (`MB_IOSUBS.A:462-464`).
@@ -1897,19 +1899,19 @@ read outside the Setup-memory range — can crash the device") applies. `doc`+`s
 | Bytes | Name | Value | Tag | Firmware ref (commit `2989d47`) / doc ref |
 | --- | --- | --- | --- | --- |
 | 1–5 | header, type `05` (Write Memory) | `F0 07 <ID> 4D 05` — ID matches per §4.1.1 | `src`+`doc` | dispatch on `$05`, `MB_IOSUBS.A:419-423`; doc §6.4 |
-| 6–13 | address (8 nibbles) + count (8 nibbles), high first | as §4.1.2; address auto-increments per stored byte, count decrements | `src`+`doc` | nibble merge-in and store, `MB_IOSUBS.A:431-440`; doc §6.4 |
+| 6–13 | address (4 nibbles) + count (4 nibbles), high first | as §4.1.2; address auto-increments per stored byte, count decrements | `src`+`doc` | nibble merge-in and store, `MB_IOSUBS.A:431-440`; doc §6.4 |
 | 14 … 13+2N | data — one byte per two nibbles, **high nibble first**; each completed byte is stored immediately at the current address | any values; count = `0` skips all data | `src`+`doc` | high nibble to upper byte, low OR'd in and stored `(U1)`, `MB_IOSUBS.A:431-440`; zero-count skip, 425-430; doc §6.4 |
 | last | EOX | `$F7` — triggers checksum recalc (if the address was in `$20xx`–`$3Fxx`) and then the Ack | `src`+`doc` | EOX handler, `MB_IOSUBS.A:443-450`; doc §6.4 |
 
 **Hex example 1** — set MP2 (`$201F`) to `$7E`, device MP2 = `$32`:
 
-`F0 07 32 4D 05 20 1F 00 01 7E F7` → device answers with the Ack (§4.1.4).
+`F0 07 32 4D 05 02 00 01 0F 00 00 00 01 07 0E F7` → device answers with the Ack (§4.1.4).
 
 **Hex example 2** — unit ID `$00` (matches any); write Setup #1's first three
-item-reference bytes to `$2020`–`$2022` (data bytes `$F0`, `$01`, `$02` —
-item types per §1.4):
+item-reference bytes to `$2020`–`$2022` (data bytes `$81`, `$01`, `$02` —
+Aux #1, Main #1, Main #2 per §1.4):
 
-`F0 07 00 4D 05 20 20 00 03 F0 01 02 F7`
+`F0 07 00 4D 05 02 00 02 00 00 00 00 03 08 01 00 01 00 02 F7`
 
 **Completion behavior.** On EOX the device: (a) recomputes and stores the
 Setup-memory region checksum if the address high byte was `$20`–`$3F`
@@ -1995,7 +1997,7 @@ prompt, wrong length → `"Lo Ad    bAd"`, byte-gap timeout → `"Sy Ec t IME"`
 declines a dump reload with the 40 flow before storing anything. `src`
 
 **Summary of message sizes.** Read request: fixed 14 bytes; its reply:
-`13 + 2N` (5 header + 8 address/count + 2N data + EOX). Write: `14 + 2N`.
+`14 + 2N` (5 header + 8 address/count + 2N data + EOX). Write: `14 + 2N`.
 Ack: fixed 6. Bulk dump (step 10): header `F0 07 <MP2> 4D 07` + data + EOX.
 
 **Acceptance (step 09).** The common header and all four message families
