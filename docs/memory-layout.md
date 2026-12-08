@@ -1997,7 +1997,7 @@ prompt, wrong length → `"Lo Ad    bAd"`, byte-gap timeout → `"Sy Ec t IME"`
 declines a dump reload with the 40 flow before storing anything. `src`
 
 **Summary of message sizes.** Read request: fixed 14 bytes; its reply:
-`13 + 2N` (5 header + 8 address/count + 2N data + EOX). Write: `14 + 2N`.
+`14 + 2N` (5 header + 8 address/count + 2N data + EOX). Write: `14 + 2N`.
 Ack: fixed 6. Bulk dump (step 10): header `F0 07 <MP2> 4D 07` + data + EOX.
 
 **Acceptance (step 09).** The common header and all four message families
