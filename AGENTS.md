@@ -6,7 +6,7 @@ Instructions for autonomous coding agents (Claude Code, Codex, Copilot, and simi
 
 WebMIDIBoard is a browser-based WebMIDI editor for the Kurzweil MIDIBoard.
 
-**Current state: early development.** The repository contains the open source infrastructure, the application toolchain (Vite + TypeScript + Vitest), and a minimal starter entry (`index.html`, `src/main.ts`, `test/smoke.test.ts`) — no editor code yet. If a task seems to require app code that is not here, stop and ask the maintainer before scaffolding anything.
+**Current state: early development.** The repository contains the open source infrastructure, the application toolchain (Vite + TypeScript + Vitest), and a minimal starter entry (`index.html`, `src/main.ts`, `test/smoke.test.ts`). The WebMIDI transport, domain core, and editor UI land in later phases of the build plan; the starter entry is a placeholder served by `npm run dev`.
 
 ## Repository layout
 
