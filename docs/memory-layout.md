@@ -1454,8 +1454,8 @@ All rows `src` except where noted.
 | Initial value | `$0000` (both bytes zeroed) | `src` | `INICKSM`, `MB_MATHSUBS.A:761-768` (`STZ CHKSUM` / `STZ CHKSUM+1`) |
 | Per-byte step | rotate the 16-bit register left one bit, then add the input byte; carry out of bit 15 is discarded (sum mod `$010000`) | `src` | `ADDCKSM`, `MB_MATHSUBS.A:782-793`: `ASL A` / `ROL A` / `ROL CHKSUM+1` = 16-bit rotate-left; `AD DIVTEMP` + `BCC / INC CHKSUM+1` = byte add with carry |
 | Bytes covered | all 8114 bytes from `NVRAM` (`$2000`) up to (not including) `NVRCSUM`, in ascending address order — every used byte of §1.2 (bin banks, master params, 99 setups, both MIDI-list groups, both instrument groups, `KMSIID`). The 76-byte unused tail after the checksum is **not** covered | `src`+`doc` | loop and bounds, `MB_MISCSUBS.A:518-532` (`LDA (U0),Y; JSR ADDCKSM`, done when the pointer reaches `NVRCSUM`); sizes §1.2; tail row §1.1 |
-| Nibble packing | computed over the *unpacked* memory bytes, before nibble packing. On the wire each byte becomes two MIDI data bytes, high nibble first (`SENDNBB`); the checksum's own 2 bytes ride along as ordinary data bytes — there is no separate framing for them | `src`+`doc` | `MB_SENDSUBS.A:404-416`; doc §6.4 ("A checksum is embedded in the data") |
-| Position in the dump | region bytes 8114 (low) / 8115 (high) at `$3FB2`/`$3FB3` → wire data bytes 16229–16232 (1-based within the 16384 data bytes, high nibble of each byte first) → absolute message bytes 16234–16237 of the 16390-byte stream. The uncovered tail follows (absolute bytes 16238–16389). Dump header: `F0 07 <MP2> 4D 07` (firmware placeholder `$FE` substituted with the current MP2 by `SENDHDR`) | `src`+`doc` | dump loop/bounds, `MB_IOSUBS.A:94-130`; header `HDRDUMP .BYTE $F0,$07,$FE,$4D,$07,$FF`, `MB_SENDSUBS.A:417-440`; byte numbering per doc §6.4 |
+| Nibble packing | computed over the *unpacked* memory bytes, before nibble packing. On the wire each byte becomes two MIDI data bytes, high nibble first (`SENDNBB`); the checksum's own 2 bytes ride along as ordinary data bytes — there is no separate framing for them | `src`+`doc` | `MB_SENDSUBS.A:410-415`; doc §6.4 ("A checksum is embedded in the data") |
+| Position in the dump | region bytes 8114 (low) / 8115 (high) at `$3FB2`/`$3FB3` → wire data bytes 16229–16232 (1-based within the 16384 data bytes, high nibble of each byte first) → absolute message bytes 16234–16237 of the 16390-byte stream. The uncovered tail follows (absolute bytes 16238–16389). Dump header: `F0 07 <MP2> 4D 07` (firmware placeholder `$FE` substituted with the current MP2 by `SENDHDR`) | `src`+`doc` | dump loop/bounds, `MB_IOSUBS.A:94-132`; header `HDRDUMP .BYTE $F0,$07,$FE,$4D,$07,$FF`, `MB_SENDSUBS.A:440`; byte numbering per doc §6.4 |
 
 Pseudo-code — a transcription of `NVRCKSG` = `INICKSM` + `NVRCKG0` + store:
 
@@ -1645,8 +1645,8 @@ Message geometry, both directions — the user-initiated dump (`MIDUMP`) and the
 
 | Measure | v2.x | v3 | Tag | Firmware ref / doc ref |
 | --- | --- | --- | --- | --- |
-| Header (5 bytes, before data) | `F0 07 <MP2> 4D 07` — identical in both | same | `src`+`doc` | `HDRDUMP`, `MB_SENDSUBS.A:418-420`; §3.1; doc §6.4 |
-| Data bytes (nibbles, high first) | 8192 | 16384 | `src`+`doc` | v3 dump loop, `MB_IOSUBS.A:104-118`; doc §6.4 |
+| Header (5 bytes, before data) | `F0 07 <MP2> 4D 07` — identical in both | same | `src`+`doc` | `HDRDUMP`, `MB_SENDSUBS.A:440`; §3.1; doc §6.4 |
+| Data bytes (nibbles, high first) | 8192 | 16384 | `src`+`doc` | v3 dump loop, `MB_IOSUBS.A:105-117`; doc §6.4 |
 | Full message incl. EOX `F7` | 8198 (`5 + 8192 + 1`) | 16390 (`5 + 16384 + 1`) | `src`+`doc` | §3.1 byte numbering; doc §6.4 table |
 | Unpacked memory written on load | 4096 (`NVRAM`..`NVRAM+4095`) | 8192 (whole page `$2000`..$3FFF, §1.1) | `src`+`doc` | the length tests below; `MIDIBORD.A:405-408` |
 | Checksum inside the payload (`NVRCSUM`, §3.1) | absent — a v2.x image ends at its byte 4095, long before region offset 8114 | present (low then high) | `src`+`doc` | §3.2/§3.5.4; v2.x tail, §3.5.2 |
@@ -1869,7 +1869,7 @@ substituted per §4.1.1) — then sends the 8 address and count nibbles from
 after `U1+1` has been re-mapped to `>NVRAM` at `MB_IOSUBS.A:415-418`, which
 is an identity on the shipped long board where `NVRAM = $2000` —
 `MB_IOSUBS.A:458-462`), then each requested memory byte as two MIDI data
-nibbles, **high nibble first** (`SENDNBB`, `MB_SENDSUBS.A:410-416`), and
+nibbles, **high nibble first** (`SENDNBB`, `MB_SENDSUBS.A:410-415`), and
 finally `$F7`. Doc §6.4 states the same ("device answers a read request with
 a Write Memory message").
 
@@ -1900,7 +1900,7 @@ read outside the Setup-memory range — can crash the device") applies. `doc`+`s
 | --- | --- | --- | --- | --- |
 | 1–5 | header, type `05` (Write Memory) | `F0 07 <ID> 4D 05` — ID matches per §4.1.1 | `src`+`doc` | dispatch on `$05`, `MB_IOSUBS.A:419-423`; doc §6.4 |
 | 6–13 | address (4 nibbles) + count (4 nibbles), high first | as §4.1.2; address auto-increments per stored byte, count decrements | `src`+`doc` | nibble merge-in and store, `MB_IOSUBS.A:431-440`; doc §6.4 |
-| 14 … 13+2N | data — one byte per two nibbles, **high nibble first**; each completed byte is stored immediately at the current address | any values; count = `0` skips all data | `src`+`doc` | high nibble to upper byte, low OR'd in and stored `(U1)`, `MB_IOSUBS.A:431-440`; zero-count skip, 425-430; doc §6.4 |
+| 14 … 13+2N | data — one byte per two nibbles, **high nibble first**; each completed byte is stored immediately at the current address | any values; count = `0` skips all data | `src`+`doc` | high nibble to upper byte, low OR'd in and stored `(U1)`, `MB_IOSUBS.A:431-440`; zero-count skip, 427-430; doc §6.4 |
 | last | EOX | `$F7` — triggers checksum recalc (if the address was in `$20xx`–`$3Fxx`) and then the Ack | `src`+`doc` | EOX handler, `MB_IOSUBS.A:443-450`; doc §6.4 |
 
 **Hex example 1** — set MP2 (`$201F`) to `$7E`, device MP2 = `$32`:
@@ -2033,7 +2033,7 @@ only to humans and to other MIDI hardware on the board's port.
 | Bytes | Name | Value | Tag | Firmware ref (commit `2989d47`) / doc ref |
 | --- | --- | --- | --- | --- |
 | 1–5 | header, type `07` (bulk dump) | `F0 07 <MP2> 4D 07` — the current Master Parameter 2 substituted for `$FE` by `SENDHDR` (§4.1.1) | `src`+`doc` | `HDRDUMP`, `MB_SENDSUBS.A:440`; substitution, `:428-437`; doc §6.4 |
-| 6 … 16389 | region data — one memory byte per two data bytes, **high nibble first** | all 8192 bytes `$2000`–`$3FFF` in order: the §1.2 parameter layout, the 76 unused tail bytes, and `KMSIID`/`NVRCSUM` (§3) — the header carries no address or count, so the dump is always the whole region | `src`+`doc` | `MIDUMP` loop `NVRAM`…`ENVRAM+1` (last byte `$3FFF`), `MB_IOSUBS.A:105-117`; nibble send, `SENDNBB`, `MB_SENDSUBS.A:404-416`; doc §6.4 |
+| 6 … 16389 | region data — one memory byte per two data bytes, **high nibble first** | all 8192 bytes `$2000`–`$3FFF` in order: the §1.2 parameter layout, the 76 unused tail bytes, and `KMSIID`/`NVRCSUM` (§3) — the header carries no address or count, so the dump is always the whole region | `src`+`doc` | `MIDUMP` loop `NVRAM`…`ENVRAM+1` (last byte `$3FFF`), `MB_IOSUBS.A:105-117`; nibble send, `SENDNBB`, `MB_SENDSUBS.A:410-415`; doc §6.4 |
 | 16390 | EOX | `$F7` | `src`+`doc` | `MB_IOSUBS.A:118-121`; doc §6.4 |
 
 That is exactly the v3 wire size of §3.5 (16390 bytes; a v2.x file is the same
@@ -2100,7 +2100,7 @@ dismiss — the §4.1.5 flow).
 load whose checksum doesn't match "displays `06 err`". The *load* path displays
 the text string `"CH SM    bAd"` (`MCSMBAD`, `MB_DISPSUBS.A:496`) and prompts
 a factory restore; the numeric **06** is the *power-up* bad-checksum
-diagnostic (error #6, `MB_DIAGS.A:149-154`; §3) — the manual conflates the two
+diagnostic (error #6, `MB_DIAGS.A:149-153`; §3) — the manual conflates the two
 paths. Panel text is `src`, the manual's wording `doc`; the §6.4 sentence is
 corrected in a step-10 source-doc fix.
 
@@ -2115,10 +2115,10 @@ data byte travels as two 4-bit MIDI data bytes, **most significant first** —
 
 | Field | Wire form | Tag | Firmware ref (commit `2989d47`) / doc ref |
 | --- | --- | --- | --- |
-| address | 8 nibbles: high byte, then low byte; within each byte, high nibble first — shifted into one 16-bit word in `U0` | `src`+`doc` | shift-in, `MB_IOSUBS.A:395-405`; doc §6.4 ("4 nibbles = 16-bit") |
-| count | 8 nibbles, same order — one 16-bit word; `0` skips the data entirely | `src`+`doc` | count complete → state 12, `MB_IOSUBS.A:407-418`; zero-count, `:425-430`; doc §6.4 |
+| address | 8 nibbles: high byte, then low byte; within each byte, high nibble first — shifted into one 16-bit word in `U0` | `src`+`doc` | shift-in, `MB_IOSUBS.A:395-406`; doc §6.4 ("4 nibbles = 16-bit") |
+| count | 8 nibbles, same order — one 16-bit word; `0` skips the data entirely | `src`+`doc` | count complete → state 12, `MB_IOSUBS.A:407-418`; zero-count, `:427-430`; doc §6.4 |
 | Write data | 2 nibbles per byte, high first — each completed byte is stored at once | `src`+`doc` | store, `MB_IOSUBS.A:431-440`; doc §6.4 ("2 nibbles per byte, high first") |
-| Read reply / dump payload | 2 nibbles per byte, high first | `src`+`doc` | `SENDNBB`, `MB_SENDSUBS.A:404-416`; doc §6.4 |
+| Read reply / dump payload | 2 nibbles per byte, high first | `src`+`doc` | `SENDNBB`, `MB_SENDSUBS.A:410-415`; doc §6.4 |
 
 **The "valid range" `$2000`–`$3FFF` is a doc claim, not a firmware check.**
 The firmware never bounds-checks the 16-bit address. The *only* address logic
@@ -2166,18 +2166,20 @@ two below.
 
 **Receive buffers.** All received MIDI — every SysEx data byte included — is
 queued in a **32-byte ring, `MDIQ0`** (`MIDIBORD.A:296`), which the firmware
-**never checks for full**: "YOU HAVE A DISASTER NO MATTER HOW YOU CHOOSE TO
-SAVE TIME" (`MB_IOSUBS.A:696-700`) — a full ring silently clobbers the oldest
-bytes. The other queues: 4-byte real-time `MDIQ1`, 128-byte MIDI-out `MDOQ`
-(a full `MDOQ` makes `MDOBYT` *wait*, `MB_IOSUBS.A:51-65` — the only flow
-control in the system), and the 220-byte MIDISCOPE capture queue
-(`MIDIBORD.A:295-298`).
+**never checks for full**: "NOTE THAT THE MIDI IN QUEUES ARE NOT CHECKED FOR
+FULL" (`MB_IOSUBS.A:695`) — a full ring silently clobbers the oldest bytes;
+the comment calls any shortcut there "A DISASTER" and notes `MDIQ0`
+"SHOULDN'T GET VERY FULL SINCE ITS CONTENT GETS TRANSMISSION PRIORITY AT THE
+END OF A 1.5MS SCAN CYCLE" (`:695-697`). The other queues: 4-byte real-time
+`MDIQ1`, 128-byte MIDI-out `MDOQ` (a full `MDOQ` makes `MDOBYT` *wait*,
+`MB_IOSUBS.A:51-65` — the only flow control in the system), and the
+220-byte MIDISCOPE capture queue (`MIDIBORD.A:295-298`).
 
 Why the 32-byte ring never bounds a message: the main scan loop drains
 `MDIQ0` every 1.5 ms (`MB_PLAY.A:3-26`), and **while a SysEx is in flight the
 merge loop drains continuously** — it processes queued bytes back-to-back and
 pauses for a scan sync only when the ring is *empty*
-(`MB_IOSUBS.A:289-312`). The ring absorbs jitter between drains; **there is
+(`MB_IOSUBS.A:289-315`). The ring absorbs jitter between drains; **there is
 no whole-message receive buffer anywhere** — a SysEx is acted on byte-by-byte
 as it arrives (stored on a load, echoed on a merge, §4.1.4). So a single
 65,535-byte SysEx is legal *as long as the bytes keep flowing*; the hard
@@ -2185,7 +2187,7 @@ limits are the 30 s gap timeout and the clobber-on-full above. `src`
 
 **Gap timeout.** (The §4.1.1 receive gate; it bounds bulk transfers the same
 way.) `MAXWAIT = 30` s (v3.01; v3.0 was 5) ticks once per 1.5 ms scan while
-the SysEx queue is empty (`MB_IOSUBS.A:289-307`; `MIDIBORD.A:274`); on expiry
+the SysEx queue is empty (`MB_IOSUBS.A:289-306`; `MIDIBORD.A:274`); on expiry
 the device displays "Sy Ec  t IME" (`MB_DISPSUBS.A:498`) and re-initializes
 its receiver — a half-received message simply ends, with no Ack, no checksum
 recalc, no load verdict. The damage model of a mid-message death: a gap
@@ -2198,12 +2200,13 @@ exposes them. `src`
 
 **Ack timing.** A completed Write whose address touched `$20xx`–`$3Fxx`
 triggers the whole-region checksum recalc (`NVRCKSG`, all 8114 bytes,
-`MB_MISCSUBS.A:506-534`) and *then* the 6-byte Ack (`HDRACK`,
+`MB_MISCSUBS.A:514-532`) and *then* the 6-byte Ack (`HDRACK`,
 `MB_SENDSUBS.A:442`); writes elsewhere Ack immediately. The manual measures
 the Setup-write Ack at **~0.2 s** (doc §6.4). The `src` mechanism is the same
-order of magnitude: the recalc is one rotate-and-add per byte (≈ 15–20 cycles
-through `ADDCKSM`, `MB_MATHSUBS.A:782-793`) over the entire 8114-byte region
-regardless of the write's size. Two consequences: the ~0.2 s cost is
+order of magnitude: the recalc is one rotate-and-add per byte through
+`ADDCKSM` (`MB_MATHSUBS.A:782-793`), about 40 6502 cycles per byte, over the
+entire 8114-byte region regardless of the write's size. Two consequences:
+the ~0.2 s cost is
 **per Write *message***, not per byte (one 8192-byte Write pays it once;
 eight 1024-byte Writes pay it eight times), and it is spent on the *device*
 after the host's last byte — the host should budget for it when polling for
