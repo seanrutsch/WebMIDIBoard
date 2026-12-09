@@ -3,7 +3,7 @@
 ## Steps
 
 Phase 0: - [x] 01 - [x] 02 - [x] 03 - [x] 04 - [x] 05 - [x] 06 - [x] 07 - [x] 08 - [x] 09 - [x] 10
-Phase 1: - [x] 11 - [ ] 12 - [ ] 13 - [ ] 14
+Phase 1: - [x] 11 - [x] 12 - [ ] 13 - [ ] 14
 Phase 2: - [ ] 15 - [ ] 16 - [ ] 17 - [ ] 18 - [ ] 19 - [ ] 20 - [ ] 21 - [ ] 22 - [ ] 23 - [ ] 24
          - [ ] 25 - [ ] 26 - [ ] 27 - [ ] 28 - [ ] 29 - [ ] 30
 Phase 3: - [ ] 31 - [ ] 32 - [ ] 33 - [ ] 34 - [ ] 35 - [ ] 36 - [ ] 37 - [ ] 38 - [ ] 39 - [ ] 40
@@ -30,6 +30,7 @@ Phase 6: - [ ] 68 - [ ] 69 - [ ] 70 - [ ] 71 - [ ] 72 - [ ] 73
 - Step 09: none — docs only (`docs/memory-layout.md` §4.1 SysEx header and message layouts: common 5-byte header with unit-ID/MP2 matching, Read `06` / Write `05` data layouts, complete 6-byte Ack `7F`, error-reply behavior incl. 40 protect (panel-only), device-side receive gates; no code interfaces).
 - Step 10: none — docs only (`docs/memory-layout.md` §4.2 bulk dump message layout, addressing rules, size/timing limits, recommended 512-byte Write chunk; no code interfaces).
 - Step 11: none — toolchain only (`package.json` npm scripts + devDependencies Vite/TypeScript/Vitest + `package-lock.json`; no code interfaces).
+- Step 12: none — toolchain only (`tsconfig.json` strict/ES2022+DOM, `vite.config.ts` localhost-bound dev server, `index.html` + minimal `src/main.ts` entry, `test/smoke.test.ts` Vitest smoke test; no code interfaces).
 
 ## Deviations
 
