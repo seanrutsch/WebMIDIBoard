@@ -11,12 +11,19 @@ Thank you for considering contributing! The project is in early development, so 
 
 ## Development setup
 
-The application scaffold is not in the repository yet. Once it lands, this section will document:
+You need a Node.js version that satisfies the installed toolchain — currently Node.js 22.12+ (or 24/26+); a current LTS is recommended. The toolchain is Vite + TypeScript + Vitest as dev-only dependencies (`npm install`); the app itself has no runtime dependencies.
 
-- Runtime and toolchain requirements (for example, a specific Node.js version).
-- Install, run, lint, and test commands.
+```sh
+npm install          # install the development toolchain
+npm run dev          # start the Vite dev server (localhost)
+npm run test         # run Vitest once
+npm run test:watch   # run Vitest in watch mode
+npm run typecheck    # TypeScript typecheck (tsc --noEmit)
+npm run build        # production build (local)
+npm run preview      # preview the production build
+```
 
-Until then, documentation and repository infrastructure changes are the main way to contribute code. CI currently lints all Markdown and workflow files, so any docs change must keep those green:
+The editor UI is still under construction, so the dev server will not show much until application code lands. Documentation and repository infrastructure changes remain an easy way to contribute code. CI currently lints all Markdown and workflow files, so any docs change must keep those green:
 
 ```sh
 npx markdownlint-cli2 "**/*.md"
@@ -55,7 +62,7 @@ ci: pin actionlint version in lint workflow
 
 ## Code and documentation style
 
-- Follow the existing style of the files you touch. Project-wide tooling (formatter, linter) will be documented here once the application toolchain is chosen.
+- Follow the existing style of the files you touch. No formatter or linter is configured: the approved dev dependencies are Vite, TypeScript, and Vitest only (see `AGENTS.md`).
 - Keep Markdown lint-clean: `npx markdownlint-cli2 "**/*.md"` (configuration lives in `.markdownlint.json`).
 - Keep diffs minimal and easy to review.
 - Update [README.md](README.md), this file, or [AGENTS.md](AGENTS.md) whenever the setup or workflow changes.
