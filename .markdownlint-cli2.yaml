@@ -5,3 +5,6 @@
 # disable MD041 globally just to accommodate this file.
 ignores:
   - ".github/PULL_REQUEST_TEMPLATE.md"
+  # Once the toolchain lands, `npm install` creates node_modules/, which contains
+  # upstream Markdown that fails linting. Keep the "**/*.md" glob safe.
+  - "node_modules"
