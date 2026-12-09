@@ -669,7 +669,7 @@ either side matches anything). A full 8192-byte dump takes ≈ 12 s over MIDI.
 The "nybblized" data payload works like this: each of the 8192 memory bytes is split
 into two 4-bit values, most significant first — **16384 MIDI data bytes on the wire**,
 one per nibble. A checksum
-is embedded in the data; a load whose checksums don't match displays `06 err`. A stream
+is embedded in the data; a load whose checksums don't match displays `CH SM bAd` and prompts a factory restore (the same condition reports error 06 at power-up). A stream
 of only 8192 nibbles (half the data) is recognized as a **v2.x dump** and prompts to
 convert it to v3 format.
 
