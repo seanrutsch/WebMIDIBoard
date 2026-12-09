@@ -6,7 +6,7 @@ Instructions for autonomous coding agents (Claude Code, Codex, Copilot, and simi
 
 WebMIDIBoard is a browser-based WebMIDI editor for the Kurzweil MIDIBoard.
 
-**Current state: early development.** The repository contains open source infrastructure only — no application code yet. If a task seems to require app code that is not here, stop and ask the maintainer before scaffolding anything.
+**Current state: early development.** The repository contains the open source infrastructure and the application toolchain (Vite + TypeScript + Vitest) — but no application code yet. If a task seems to require app code that is not here, stop and ask the maintainer before scaffolding anything.
 
 ## Repository layout
 
@@ -30,10 +30,17 @@ WebMIDIBoard is a browser-based WebMIDI editor for the Kurzweil MIDIBoard.
 
 | Task | Command |
 | --- | --- |
+| Install dependencies | `npm install` |
+| Start the dev server (localhost) | `npm run dev` |
+| Build for production (local) | `npm run build` |
+| Preview the production build | `npm run preview` |
+| Typecheck (`tsc --noEmit`) | `npm run typecheck` |
+| Run tests (`vitest run`) | `npm run test` |
+| Run tests in watch mode | `npm run test:watch` |
 | Lint all Markdown (must pass before committing) | `npx markdownlint-cli2 "**/*.md"` |
 | Lint workflow files (if you touch `.github/workflows/`) | `actionlint` (installed via Homebrew: `brew install actionlint`; CI does this automatically) |
 
-There are **no build, test, or run commands yet** because the application toolchain has not landed. When it does (see below), add its commands to this table and to `CONTRIBUTING.md` in the same change.
+The toolchain is Vite + TypeScript + Vitest as **dev-only dependencies** — those three are the only approved npm dependencies (`docs/plan-decisions.md`); there are no runtime dependencies, and `markdownlint-cli2` runs via `npx`, not as a project dependency. Keep `CONTRIBUTING.md` in sync with this table.
 
 ## Hard rules
 

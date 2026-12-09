@@ -10,7 +10,14 @@ The Web MIDI API is currently supported by Chrome and Edge on desktop. Safari an
 
 ## Getting started
 
-Setup and run instructions will appear here once the application scaffold lands in this repository.
+Working on the project needs a recent Node.js (22.12+, 24, or 26+; a current LTS is recommended) and a Chromium-based desktop browser (see [Browser support](#browser-support)).
+
+```sh
+npm install    # install the development toolchain (Vite, TypeScript, Vitest — dev-only)
+npm run dev    # start the local dev server on localhost
+```
+
+The development toolchain is in place; the editor UI and its WebMIDI transport are landing over time, so the app itself is still under construction.
 
 ## Contributing
 
