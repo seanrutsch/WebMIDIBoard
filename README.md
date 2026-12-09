@@ -2,22 +2,34 @@
 
 WebMIDIBoard is a browser-based WebMIDI editor for the Kurzweil MIDIBoard, built on the [Web MIDI API](https://developer.mozilla.org/en-US/docs/Web/API/Web_MIDI_API).
 
-> **Status: early development.** This repository currently holds the open source foundation (license, contribution guide, CI, and agent documentation). Application code will land here as the project is built.
+> **Status: early development.** The repository holds the open source foundation, the development toolchain (Vite + TypeScript + Vitest), and a placeholder entry page; the editor UI and its WebMIDI transport land as the project is built.
 
 ## Browser support
 
-The Web MIDI API is currently supported by Chrome and Edge on desktop. Safari and Firefox do not support it yet, so a Chromium-based browser is required to use or test the app.
+The Web MIDI API is supported by Chromium-based browsers (Chrome, Edge) and by Firefox on desktop. Safari does not support it, so use Chromium or Firefox to use or test the app.
 
-## Getting started
+## Running locally
 
-Working on the project needs a recent Node.js (22.12+, 24, or 26+; a current LTS is recommended) and a Chromium-based desktop browser (see [Browser support](#browser-support)).
+You need a recent Node.js (22.12+, 24, or 26+; a current LTS is recommended) and a Chromium or Firefox desktop browser (see [Browser support](#browser-support)).
 
 ```sh
 npm install    # install the development toolchain (Vite, TypeScript, Vitest — dev-only)
 npm run dev    # start the local dev server on localhost
 ```
 
-The development toolchain is in place; the editor UI and its WebMIDI transport are landing over time, so the app itself is still under construction.
+Then open the `http://localhost:5173` URL Vite prints, in Chromium or Firefox. The app is local-only and must be served from `localhost` — never open files from `dist/` via `file://` (the Web MIDI API is not available from the file system). To test a production build, run `npm run build` and then `npm run preview`, which serves the built app on `localhost` too.
+
+The editor UI and its WebMIDI transport are landing over time; the app currently serves a placeholder entry.
+
+## Hardware
+
+WebMIDIBoard talks to a Kurzweil MIDIBoard through your MIDI interface over WebMIDI SysEx:
+
+- Wire the MIDI interface to the unit: **interface OUT → unit MIDI IN, unit MIDI OUT → interface IN**.
+- Start the app ([Running locally](#running-locally)) and connect the MIDIBoard; when the browser asks, **accept its permission prompt** to grant the page MIDI/SysEx access.
+- **Read-only sessions are safe with the unit's physical Memory Protect switch ON.** (Writes are gated by that switch per `docs/editing-capabilities.md` §6.2; the app is designed to verify every write by read-back because a protected write may be silently uncommitted with no wire-visible error.)
+
+Recorded hardware sessions and raw captures land in `docs/hardware-sessions/`.
 
 ## Contributing
 
