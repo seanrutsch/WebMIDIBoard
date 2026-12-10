@@ -6,7 +6,7 @@ Instructions for autonomous coding agents (Claude Code, Codex, Copilot, and simi
 
 WebMIDIBoard is a browser-based WebMIDI editor for the Kurzweil MIDIBoard.
 
-**Current state: early development.** The repository contains the open source infrastructure, the application toolchain (Vite + TypeScript + Vitest), and a minimal starter entry (`index.html`, `src/main.ts`, `test/smoke.test.ts`) — no editor code yet. If a task seems to require app code that is not here, stop and ask the maintainer before scaffolding anything.
+**Current state: early development.** The repository contains the open source infrastructure, the application toolchain (Vite + TypeScript + Vitest), and a minimal starter entry (`index.html`, `src/main.ts`, `test/smoke.test.ts`). The WebMIDI transport, domain core, and editor UI land in later phases of the build plan; the starter entry is a placeholder served by `npm run dev`.
 
 ## Repository layout
 
@@ -22,7 +22,7 @@ WebMIDIBoard is a browser-based WebMIDI editor for the Kurzweil MIDIBoard.
 | `SECURITY.md` | Vulnerability reporting policy. |
 | `.github/ISSUE_TEMPLATE/` | Bug and feature request forms (YAML). |
 | `.github/PULL_REQUEST_TEMPLATE.md` | Pull request template. |
-| `.github/workflows/ci.yml` | CI: Markdown lint + workflow (actionlint) lint. |
+| `.github/workflows/ci.yml` | CI: Markdown lint, workflow (actionlint) lint, TypeScript typecheck, and Vitest tests. |
 | `.markdownlint.json` | markdownlint configuration used by CI and local checks. |
 | `docs/` | Project reference documentation (e.g., hardware capability specifications that guide application design). |
 
@@ -57,7 +57,7 @@ The toolchain is Vite + TypeScript + Vitest as **dev-only dependencies** — tho
 ## Definition of done
 
 - [ ] Change is minimal and focused on a single concern; diff is easy to review.
-- [ ] `npx markdownlint-cli2 "**/*.md"` passes; workflow files pass actionlint if touched.
+- [ ] `npx markdownlint-cli2 "**/*.md"` passes; workflow files pass actionlint if touched; `npm run typecheck` and `npm test` pass if code is touched.
 - [ ] `README.md` / `CONTRIBUTING.md` / this file updated if the setup or workflow changed.
 - [ ] `CHANGELOG.md` `[Unreleased]` updated if the change is user-visible.
 - [ ] Pull request opened against `main`, referencing related issues, with a short summary and how the change was tested.
