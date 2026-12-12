@@ -83,9 +83,42 @@
     </section>
 
     <section>
-      <h2>Results</h2>
-      <p class="muted">The JSON below updates as you run the checks. A later revision adds a Copy button.</p>
-      <textarea id="out" readonly spellcheck="false"></textarea>
+      <h2>Storage (optional)</h2>
+      <p>
+        <button id="btnStorage" type="button">Run storage tests</button>
+        <span class="muted">— probes <code>localStorage</code> and IndexedDB (write, read back, clean up).</span>
+      </p>
+      <div class="kv" id="storageStatus">Not run yet.</div>
+      <pre id="storageDetail" hidden></pre>
+    </section>
+
+    <section>
+      <h2>Download</h2>
+      <p>
+        <button id="btnDownload" type="button">Run download test</button>
+        <span class="muted">— saves a small file via a Blob and <code>&lt;a download&gt;</code>. Check your Downloads folder.</span>
+      </p>
+      <div class="kv" id="downloadStatus">Not run yet.</div>
+    </section>
+
+    <section>
+      <h2>File picker</h2>
+      <p>
+        <button id="btnFile" type="button">Choose a file to test</button>
+        <span class="muted">— opens the OS file dialog and reads your choice with <code>FileReader</code>. Skip if you don't want to pick one.</span>
+      </p>
+      <div class="kv" id="fileStatus">Not run yet.</div>
+    </section>
+
+    <section>
+      <h2>Copy results</h2>
+      <p>
+        <button id="btnCopy" type="button">Copy results</button>
+        <button id="btnAll" type="button">Run all auto-checks</button>
+        <span class="muted">— “Copy” puts the full JSON block on the clipboard; “Run all auto-checks” runs WebMIDI, storage and download.</span>
+      </p>
+      <div class="kv" id="copyStatus"></div>
+      <textarea id="out" readonly spellcheck="false" placeholder="Results JSON will appear here."></textarea>
     </section>
 
     <script>
@@ -100,6 +133,9 @@
           isSecureContext: null,
           userAgent: null,
           webmidi: null,
+          storage: null,
+          download: null,
+          filePicker: null,
         };
 
         const $ = (id) => document.getElementById(id);
@@ -108,7 +144,7 @@
           results.protocol = location.protocol;
           results.origin = location.origin;
           results.href = location.href;
-          results.isSecureContext = window.isSecureContext;
+          results.isSecureContext = window.isSecureContext === true;
           results.userAgent = navigator.userAgent;
 
           const from =
@@ -203,17 +239,234 @@
           ).then(renderMidi);
         }
 
+        function idbRequest(req) {
+          return new Promise(function (resolve, reject) {
+            req.onsuccess = function () { resolve(req.result); };
+            req.onerror = function () { reject(req.error); };
+          });
+        }
+
+        function idbTx(tx) {
+          return new Promise(function (resolve, reject) {
+            tx.oncomplete = function () { resolve(); };
+            tx.onabort = function () { reject(tx.error); };
+            tx.onerror = function () { reject(tx.error); };
+          });
+        }
+
+        function testLocalStorage() {
+          const key = '__webmidiboard_file_origin_probe__';
+          try {
+            window.localStorage.setItem(key, 'ok');
+            const readBack = window.localStorage.getItem(key);
+            window.localStorage.removeItem(key);
+            return { ok: readBack === 'ok', readBack: readBack };
+          } catch (e) {
+            return { ok: false, error: (e && e.name) + ': ' + e.message };
+          }
+        }
+
+        async function testIndexedDB() {
+          const name = '__webmidiboard_file_origin_probe__';
+          let db;
+          try {
+            db = await new Promise(function (resolve, reject) {
+              const openReq = window.indexedDB.open(name, 1);
+              openReq.onupgradeneeded = function () { openReq.result.createObjectStore('kv'); };
+              openReq.onsuccess = function () { resolve(openReq.result); };
+              openReq.onerror = function () { reject(openReq.error); };
+              openReq.onblocked = function () { /* another tab holds it; ignore */ };
+            });
+            const wtx = db.transaction('kv', 'readwrite');
+            wtx.objectStore('kv').put('ok', 'probe');
+            await idbTx(wtx);
+            const rtx = db.transaction('kv', 'readonly');
+            const val = await idbRequest(rtx.objectStore('kv').get('probe'));
+            await idbTx(rtx);
+            const readBack = val;
+            try { db.close(); } catch (e) { /* ignore */ }
+            try { window.indexedDB.deleteDatabase(name); } catch (e) { /* best-effort cleanup */ }
+            return { ok: readBack === 'ok', readBack: readBack };
+          } catch (e) {
+            try { if (db) db.close(); } catch (e2) { /* ignore */ }
+            try { window.indexedDB.deleteDatabase(name); } catch (e3) { /* ignore */ }
+            return { ok: false, error: (e && e.name) + ': ' + e.message };
+          }
+        }
+
+        async function runStorageTests() {
+          const status = $('storageStatus');
+          status.textContent = 'Running…';
+          const local = await testLocalStorage();
+          const indexeddb = await testIndexedDB();
+          results.storage = { local: local, indexeddb: indexeddb };
+          const cls = function (ok) { return ok ? 'ok' : 'warn'; };
+          status.innerHTML =
+            '<span class="' + cls(local.ok) + '">localStorage: ' + (local.ok ? 'ok' : 'unavailable / blocked') +
+            '</span>   <span class="' + cls(indexeddb.ok) + '">IndexedDB: ' + (indexeddb.ok ? 'ok' : 'unavailable / blocked') + '</span>';
+          $('storageDetail').hidden = false;
+          $('storageDetail').textContent = JSON.stringify(results.storage, null, 2);
+          updateOut();
+        }
+
+        function runDownloadTest() {
+          const status = $('downloadStatus');
+          try {
+            const text = 'WebMIDIBoard file:// probe — ' + new Date().toISOString() + '\n';
+            const blob = new Blob([text], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'webmidiboard-file-origin-probe.txt';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+            results.download = { ok: true, note: 'Clicked <a download> — look for webmidiboard-file-origin-probe.txt in your Downloads folder' };
+            status.innerHTML = '<span class="ok">Download triggered — check your Downloads folder.</span>';
+          } catch (e) {
+            results.download = { ok: false, error: (e && e.name) + ': ' + e.message };
+            status.innerHTML = '<span class="fail">Download failed: ' + (e && e.name) + ' — ' + e.message + '</span>';
+          }
+          updateOut();
+        }
+
+        function runFilePicker() {
+          const status = $('fileStatus');
+          status.textContent = 'Open the file dialog and choose any file to test FileReader…';
+          const input = document.createElement('input');
+          input.type = 'file';
+          input.style.display = 'none';
+          document.body.appendChild(input);
+          const cleanup = function () { if (input.parentNode) input.remove(); };
+          input.addEventListener('change', function () {
+            const file = input.files && input.files[0];
+            if (!file) {
+              results.filePicker = { ok: false, error: 'no file selected (dialog closed?)' };
+              status.innerHTML = '<span class="warn">No file selected.</span>';
+              cleanup();
+              updateOut();
+              return;
+            }
+            const reader = new FileReader();
+            reader.onload = function () {
+              results.filePicker = {
+                ok: true,
+                fileName: file.name,
+                size: file.size,
+                type: file.type,
+                preview: String(reader.result).slice(0, 40),
+              };
+              status.innerHTML = '<span class="ok">Read ' + file.name + ' (' + file.size + ' bytes) via FileReader.</span>';
+              cleanup();
+              updateOut();
+            };
+            reader.onerror = function () {
+              results.filePicker = { ok: false, error: 'FileReader read error' };
+              status.innerHTML = '<span class="fail">FileReader read error.</span>';
+              cleanup();
+              updateOut();
+            };
+            reader.readAsText(file);
+          });
+          input.click();
+        }
+
+        function summary() {
+          const wm = results.webmidi;
+          const st = results.storage;
+          return {
+            secureContext: results.isSecureContext === true,
+            webmidiAvailable: !!(wm && wm.available),
+            sysexGranted: !!(wm && wm.sysex === true),
+            localstorage: st && st.local ? st.local.ok === true : null,
+            indexeddb: st && st.indexeddb ? st.indexeddb.ok === true : null,
+            download: results.download ? results.download.ok === true : null,
+            filePicker: results.filePicker ? results.filePicker.ok === true : null,
+          };
+        }
+
         function currentResults() {
-          return Object.assign({}, results, { generatedAt: new Date().toISOString() });
+          return {
+            generatedAt: new Date().toISOString(),
+            protocol: results.protocol,
+            origin: results.origin,
+            href: results.href,
+            isSecureContext: results.isSecureContext,
+            userAgent: results.userAgent,
+            webmidi: results.webmidi,
+            storage: results.storage,
+            download: results.download,
+            filePicker: results.filePicker,
+            summary: summary(),
+          };
         }
 
         function updateOut() {
           $('out').value = JSON.stringify(currentResults(), null, 2);
         }
 
+        function setCopyStatus(cls, msg) {
+          const el = $('copyStatus');
+          el.innerHTML = '';
+          const span = document.createElement('span');
+          span.className = cls;
+          span.textContent = msg;
+          el.appendChild(span);
+        }
+
+        function copyResults() {
+          const json = JSON.stringify(currentResults(), null, 2);
+          const ta = $('out');
+          ta.value = json;
+          ta.focus();
+          ta.select();
+          const fallback = function () {
+            ta.focus();
+            ta.select();
+            let copied = false;
+            try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
+            setCopyStatus(
+              copied ? 'ok' : 'warn',
+              copied
+                ? 'Copied to clipboard.'
+                : 'Clipboard blocked on file:// — the JSON is selected; press Ctrl/Cmd+C to copy.'
+            );
+          };
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(json).then(
+              function () { setCopyStatus('ok', 'Copied to clipboard (navigator.clipboard).'); },
+              function () { fallback(); }
+            );
+          } else {
+            fallback();
+          }
+        }
+
+        function runAll() {
+          if (!results.webmidi) requestMidi();
+          runStorageTests();
+          runDownloadTest();
+        }
+
         $('btnMidi').addEventListener('click', function () {
           requestMidi();
           updateOut();
+        });
+        $('btnStorage').addEventListener('click', function () {
+          runStorageTests();
+        });
+        $('btnDownload').addEventListener('click', function () {
+          runDownloadTest();
+        });
+        $('btnFile').addEventListener('click', function () {
+          runFilePicker();
+        });
+        $('btnCopy').addEventListener('click', function () {
+          copyResults();
+        });
+        $('btnAll').addEventListener('click', function () {
+          runAll();
         });
 
         renderEnv();
